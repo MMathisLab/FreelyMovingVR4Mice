@@ -567,6 +567,61 @@ class TestTrialSampleGrid:
         assert grid["trial"].tolist() == interpolated["trial"].astype(int).tolist()
 
 
+def _heading_rows(trial2_heading):
+    """Retained rows with a heading: trial 1 turns smoothly, trial 2 as given."""
+    rows = _retained_rows()
+    rows["heading_dir"] = [10.0, 25.0, 33.0, 52.0, 60.0, *trial2_heading]
+    return rows
+
+
+class TestCircularTrialValues:
+    def test_matches_the_stored_spline_when_no_trial_crosses_180(self, analysis_utils):
+        rows = _heading_rows([-120.0, -150.0, -170.0, -178.0])
+
+        circular = analysis_utils.circular_trial_values(rows, "heading_dir", 7)
+        stored = analysis_utils.interpolate(
+            rows,
+            n_points=7,
+            value_columns=["heading_dir"],
+            interpolation_columns=["dataset", "trial"],
+        )
+
+        assert circular["trial"].tolist() == stored["trial"].astype(int).tolist()
+        assert circular["trial_step"].tolist() == list(range(7)) * 2
+        difference = (circular["heading_dir"] - stored["heading_dir"] + 180) % 360
+        np.testing.assert_allclose(difference - 180, 0, atol=1e-9)
+
+    def test_crossing_180_stays_behind_instead_of_passing_through_0(
+        self, analysis_utils
+    ):
+        # Facing away and turning steadily from 170 deg to -170 deg (190 deg)
+        rows = _heading_rows([170.0, 177.0, -175.0, -170.0])
+
+        circular = analysis_utils.circular_trial_values(rows, "heading_dir", 7)
+        stored = analysis_utils.interpolate(
+            rows,
+            n_points=7,
+            value_columns=["heading_dir"],
+            interpolation_columns=["dataset", "trial"],
+        )
+
+        trial2 = circular.loc[circular.trial == 2, "heading_dir"].to_numpy()
+        unwrapped = np.rad2deg(np.unwrap(np.deg2rad(trial2)))
+        assert (np.diff(unwrapped) > 0).all()
+        assert np.allclose([unwrapped[0], unwrapped[-1]], [170, 190])
+        assert ((trial2 >= -180) & (trial2 < 180)).all()
+        # The raw-degree spline sweeps through the front of the mouse
+        assert np.abs(stored.loc[stored.trial == 2, "heading_dir"]).min() < 90
+
+    def test_trial_with_one_row_is_nan(self, analysis_utils):
+        rows = _heading_rows([170.0, 177.0, -175.0, -170.0]).iloc[:6]
+
+        circular = analysis_utils.circular_trial_values(rows, "heading_dir", 4)
+
+        assert circular.loc[circular.trial == 2, "heading_dir"].isna().all()
+        assert circular.loc[circular.trial == 1, "heading_dir"].notna().all()
+
+
 class _FailedSessions:
     entries = []
 
