@@ -222,6 +222,47 @@ def trial_grid_times(j_shaped, n_points=100):
     return pd.concat(parts, ignore_index=True)
 
 
+def circular_trial_values(j_shaped, column, n_points=100):
+    """Interpolate an angle column (deg) of each trial on the circle.
+
+    Same rows, sample positions and cubic spline as ``interpolate_j_shaped``,
+    but fitted to the angle unwrapped within the trial: a trial crossing
+    +-180 deg is not interpolated through 0 deg. Matches the
+    ``interpolate_j_shaped`` value (modulo 360) in trials that do not cross.
+
+    Args:
+        j_shaped: Rows from ``prepare_j_shaped_trials``.
+        column: Angle column, in degrees.
+        n_points: Samples per trial, as in ``interpolate_j_shaped``.
+
+    Returns:
+        DataFrame with ``dataset``, ``trial``, ``trial_step`` and ``column``
+        wrapped to [-180, 180), in InterpolatedTrials order. NaN for a trial
+        with fewer than 2 rows (``interpolate_j_shaped`` stores 0).
+    """
+    parts = []
+    for (dataset, trial), group in j_shaped.groupby(["dataset", "trial"]):
+        positions = _grid_positions(group.index, n_points)
+        values = np.full(n_points, np.nan)
+        if len(group) >= 2:
+            angles = np.rad2deg(np.unwrap(np.deg2rad(group[column].astype(float))))
+            spline = scipy.interpolate.CubicSpline(group.index, angles)
+            values = (spline(positions) + 180) % 360 - 180
+        parts.append(
+            pd.DataFrame(
+                {
+                    "dataset": dataset,
+                    "trial": int(trial),
+                    "trial_step": np.arange(n_points),
+                    column: values,
+                }
+            )
+        )
+    if not parts:
+        return pd.DataFrame(columns=["dataset", "trial", "trial_step", column])
+    return pd.concat(parts, ignore_index=True)
+
+
 def interpolate_j_shaped(big_df, box_df, n_points=100):
     j_shaped_clean, cols_to_check = prepare_j_shaped_trials(big_df, box_df)
     interpolated_j_shaped = interpolate(

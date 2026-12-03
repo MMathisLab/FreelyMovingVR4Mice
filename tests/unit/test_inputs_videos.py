@@ -1800,3 +1800,154 @@ class TestPrecisionAndRobustness:
         stamps_issue = rows[f"TS_vr4mice_{dataset}_CAMERA2.npy"]
         assert "no ..._VIDEO2.avi" in stamps_issue
         assert len(VideoFileIssue.rows) == 4
+
+
+class TestMouseVisionSamples:
+    """MouseVisionSamples inputs and row, on synthetic samples and panels."""
+
+    KEY = {"dataset": "Xestia_2026-07-30_1"}
+
+    def _compute(self, video_schema, monkeypatch, set_name):
+        import frame_visibility
+        import mouse_vision_filter
+
+        panel = np.full((237, 316, 3), 90, dtype=np.uint8)
+        panel[100:150, 60:110] = 240  # white object, left
+        panel[110:160, 200:240] = 30  # black object, right
+        decoded = []
+
+        def read_panels(frame_ids):
+            for frame_id in frame_ids:
+                decoded.append(int(frame_id))
+                yield panel
+
+        for name, module in (
+            ("frame_visibility", frame_visibility),
+            ("mouse_vision_filter", mouse_vision_filter),
+        ):
+            monkeypatch.setitem(sys.modules, f"vr4mice.analysis.{name}", module)
+            monkeypatch.setattr(
+                sys.modules["vr4mice.analysis"], name, module, raising=False
+            )
+        label = "contrast_v1"
+        monkeypatch.setitem(
+            sys.modules,
+            "vr4mice.schema.decision",
+            SimpleNamespace(
+                SessionLabel=_Rows(
+                    {"session_label": label, "set_name": set_name, "stage_name": "dual"}
+                )
+            ),
+        )
+        # Four samples: the 2nd has no frame, the 4th still shows the ITI
+        trials = _Rows(
+            {
+                **self.KEY,
+                "trial": {0: 1, 1: 1, 2: 2, 3: 2},
+                "x": {0: 0.0, 1: 0.0, 2: 5.0, 3: 5.0},
+                "y": {0: 7.0, 1: 7.0, 2: 17.0, 3: 17.0},
+                # Trial 2 stored 5 deg off: the heading comes from the
+                # circular interpolation below
+                "heading_dir": {0: 0.0, 1: 0.0, 2: 25.0, 3: 25.0},
+            }
+        )
+        source_rows = object()
+        trials.load_inputs = lambda key: (source_rows, "box")
+        monkeypatch.setitem(
+            sys.modules,
+            "vr4mice.schema.interpolated_trajectories",
+            SimpleNamespace(InterpolatedTrials=trials),
+        )
+
+        def circular_trial_values(rows, column):
+            assert rows is source_rows and column == "heading_dir"
+            return pd.DataFrame(
+                {"trial": [1, 1, 2, 2], "heading_dir": [0.0, 0.0, 30.0, 30.0]}
+            )
+
+        utils = SimpleNamespace(
+            prepare_j_shaped_trials=lambda rows, box: (rows, []),
+            circular_trial_values=circular_trial_values,
+        )
+        monkeypatch.setitem(sys.modules, "vr4mice.analysis.utils", utils)
+        monkeypatch.setattr(
+            sys.modules["vr4mice.analysis"], "utils", utils, raising=False
+        )
+        samples = {
+            "trial": np.array([1, 1, 2, 2]),
+            "trial_step": np.array([0, 1, 0, 1]),
+            "step_time": np.array([1.0, 1.1, 5.0, 5.1]),
+            "frame_id": np.array([10.0, np.nan, 11.0, 12.0]),
+            "scene_shown": np.array([True, False, True, False]),
+        }
+        tables = video_schema.vr4mice
+        tables.Dataset = _Rows({**self.KEY, "session_label": label})
+        tables.State = _Rows({**self.KEY, "occlusion_type": None})
+        tables.GuiParams = _Rows()
+        visibility = video_schema.FrameVisibility
+        params = dict(frame_visibility.DEFAULT_PARAMS)
+        monkeypatch.setattr(
+            visibility, "fetch1", lambda *_: {"parameters": params}, raising=False
+        )
+        monkeypatch.setattr(
+            visibility, "screen_at_samples", staticmethod(lambda key: samples)
+        )
+        monkeypatch.setattr(
+            visibility, "_panel_reader", staticmethod(lambda video: read_panels)
+        )
+        monkeypatch.setattr(video_schema, "StepVideoFrame", _Rows({**self.KEY}))
+        row = video_schema.MouseVisionSamples._compute(self.KEY)
+        return row, decoded, panel
+
+    def test_samples_showing_their_trial_are_measured(self, video_schema, monkeypatch):
+        import frame_visibility as fv
+        import mouse_vision_filter as mv
+
+        row, decoded, panel = self._compute(
+            video_schema, monkeypatch, "contrast_white_target"
+        )
+        d = row["descriptors"]
+        assert decoded == [10, 11]
+        assert d["frame_id"].tolist() == [10, -1, 11, -1]
+        measured = np.isfinite(d["t_visible_deg2"])
+        assert measured.tolist() == [True, False, True, False]
+        assert (d["t_peak"][measured] > 0).all() and (d["d_peak"][measured] > 0).all()
+        # Eye at the head centre, 20 cm then 10 cm from the screen, gaze along
+        # the heading (30 deg to the mouse's left)
+        assert d["eye_distance_mm"].tolist() == [200, 200, 100, 100]
+        assert d["eye_x_mm"].tolist() == [0, 0, 50, 50]
+        assert d["heading_dir"].tolist() == [0, 0, 30, 30]
+        assert d["heading_correction_deg"].tolist() == [0, 0, 5, 5]
+        expected = mv.measure_sample(
+            (panel, np.array([50.0, 100.0, 15.0]), 30.0),
+            segment=lambda rgb: fv.segment_frame(rgb, fv.DEFAULT_PARAMS),
+            object_labels={"t": fv.WHITE, "d": fv.BLACK},
+            screen=mv.ScreenGeometry(width_px=316, height_px=237),
+            calib=mv.DisplayCalibration(),
+            params=mv.MouseVisionParams(mask_dilate_deg=0),
+        )
+        assert {k: d[k][2] for k in expected} == pytest.approx(expected)
+        assert 0 < d["t_visible_deg2"][2] <= d["t_screen_deg2"][2]
+        params = row["params"]
+        assert params["screen"]["width_px"] == 316
+        assert params["csf"]["surround_luminance"] is None
+        # Every setting the values depend on
+        assert params["field_elevation_deg"] == (-60.0, 85.0)
+        assert params["field_half_width_deg"] == 150.0
+        assert params["margin_deg"] == 5.0
+        assert params["segmentation"]["parameters"] == fv.DEFAULT_PARAMS
+        assert params["segmentation"]["object_labels"] == {
+            "t": fv.WHITE,
+            "d": fv.BLACK,
+        }
+        assert "circle" in params["heading"]
+
+    def test_black_target_swaps_the_objects(self, video_schema, monkeypatch):
+        white, *_ = self._compute(video_schema, monkeypatch, "contrast_white_target")
+        black, *_ = self._compute(video_schema, monkeypatch, "contrast_black_target")
+        for column in ("screen_deg2", "visible_deg2", "peak"):
+            assert np.array_equal(
+                white["descriptors"][f"t_{column}"],
+                black["descriptors"][f"d_{column}"],
+                equal_nan=True,
+            )
