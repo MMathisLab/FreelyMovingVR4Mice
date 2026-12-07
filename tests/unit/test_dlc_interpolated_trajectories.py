@@ -567,6 +567,61 @@ class TestTrialSampleGrid:
         assert grid["trial"].tolist() == interpolated["trial"].astype(int).tolist()
 
 
+def _heading_rows(trial2_heading):
+    """Retained rows with a heading: trial 1 turns smoothly, trial 2 as given."""
+    rows = _retained_rows()
+    rows["heading_dir"] = [10.0, 25.0, 33.0, 52.0, 60.0, *trial2_heading]
+    return rows
+
+
+class TestCircularTrialValues:
+    def test_matches_the_stored_spline_when_no_trial_crosses_180(self, analysis_utils):
+        rows = _heading_rows([-120.0, -150.0, -170.0, -178.0])
+
+        circular = analysis_utils.circular_trial_values(rows, "heading_dir", 7)
+        stored = analysis_utils.interpolate(
+            rows,
+            n_points=7,
+            value_columns=["heading_dir"],
+            interpolation_columns=["dataset", "trial"],
+        )
+
+        assert circular["trial"].tolist() == stored["trial"].astype(int).tolist()
+        assert circular["trial_step"].tolist() == list(range(7)) * 2
+        difference = (circular["heading_dir"] - stored["heading_dir"] + 180) % 360
+        np.testing.assert_allclose(difference - 180, 0, atol=1e-9)
+
+    def test_crossing_180_stays_behind_instead_of_passing_through_0(
+        self, analysis_utils
+    ):
+        # Facing away and turning steadily from 170 deg to -170 deg (190 deg)
+        rows = _heading_rows([170.0, 177.0, -175.0, -170.0])
+
+        circular = analysis_utils.circular_trial_values(rows, "heading_dir", 7)
+        stored = analysis_utils.interpolate(
+            rows,
+            n_points=7,
+            value_columns=["heading_dir"],
+            interpolation_columns=["dataset", "trial"],
+        )
+
+        trial2 = circular.loc[circular.trial == 2, "heading_dir"].to_numpy()
+        unwrapped = np.rad2deg(np.unwrap(np.deg2rad(trial2)))
+        assert (np.diff(unwrapped) > 0).all()
+        assert np.allclose([unwrapped[0], unwrapped[-1]], [170, 190])
+        assert ((trial2 >= -180) & (trial2 < 180)).all()
+        # The raw-degree spline sweeps through the front of the mouse
+        assert np.abs(stored.loc[stored.trial == 2, "heading_dir"]).min() < 90
+
+    def test_trial_with_one_row_is_nan(self, analysis_utils):
+        rows = _heading_rows([170.0, 177.0, -175.0, -170.0]).iloc[:6]
+
+        circular = analysis_utils.circular_trial_values(rows, "heading_dir", 4)
+
+        assert circular.loc[circular.trial == 2, "heading_dir"].isna().all()
+        assert circular.loc[circular.trial == 1, "heading_dir"].notna().all()
+
+
 class _FailedSessions:
     entries = []
 
@@ -644,3 +699,266 @@ class TestTrialSampleTimes:
         ((dataset, table, reason),) = failures
         assert (dataset, table) == ("d", "TrialSampleTimes")
         assert "repopulate InterpolatedTrials" in reason
+
+
+# ---------------------------------------------------------------------------
+# Trial sets: J-shaped (InterpolatedTrials) and the rest (ChangeOfMindTrials)
+# ---------------------------------------------------------------------------
+
+
+def _session_rows():
+    """Active rows of three made-up trials, 10 rows each, 20 ms apart.
+
+    Trial 1 is J-shaped; trial 2 is short but tortuous (a change of mind);
+    trial 3 is straight but long (wandering).
+    """
+    n = 10
+    trial = np.repeat([1, 2, 3], n)
+    index = np.arange(trial.size)
+    return pd.DataFrame(
+        {
+            "dataset": "d",
+            "trial": trial,
+            "step_time": 0.02 * index,
+            "trial_duration": np.repeat([2.0, 3.0, 12.0], n),
+            "trial_tortuosity": np.repeat([1.5, 7.0, 2.0], n),
+            "trial_left_choice": np.repeat([1.0, 0.0, 1.0], n),
+            "trial_rewarded": np.repeat([1.0, 0.0, 1.0], n),
+            "heading_dir": np.linspace(-20, 20, trial.size),
+            "head_angle": np.zeros(trial.size),
+            "x": np.linspace(-5, 5, trial.size),
+            "y": np.linspace(-20, 20, trial.size),
+            "aperture": np.repeat([4.3, 12.0, 4.3], n),
+            "velocity": np.ones(trial.size),
+            "velocity_x": np.full(trial.size, 2.0),
+            "velocity_y": np.ones(trial.size),
+        },
+        index=index,
+    )
+
+
+def _get_jshaped_trials(df, threshold_duration=5, threshold_tortuosity=5):
+    # Same criteria as analysis.get_jshaped_trials
+    df.loc[:, "is_j_shaped"] = np.where(
+        (df.trial_duration <= threshold_duration)
+        & (df.trial_tortuosity <= threshold_tortuosity),
+        1,
+        0,
+    )
+    return df[df["is_j_shaped"] == 1]
+
+
+@pytest.fixture
+def trial_set_utils(analysis_utils, monkeypatch):
+    """analysis_utils with the analysis helpers it calls stubbed."""
+    stubs = {
+        "get_optimal_p": lambda df: np.zeros(len(df)),
+        "get_local_tortuosity": lambda df, window_size: np.ones(len(df)),
+        "get_distance_to_choice": lambda df, box: np.full(len(df), 3.0),
+        "get_jshaped_trials": _get_jshaped_trials,
+    }
+    for name, value in stubs.items():
+        monkeypatch.setattr(analysis_utils.analysis, name, value, raising=False)
+    return analysis_utils
+
+
+class TestTrialSets:
+    def test_the_two_sets_split_the_session(self, trial_set_utils):
+        rows = _session_rows()
+        j_shaped, _ = trial_set_utils.prepare_trials(rows, None, "j_shaped")
+        other, _ = trial_set_utils.prepare_trials(rows, None, "change_of_mind")
+
+        assert j_shaped["trial"].unique().tolist() == [1]
+        # Changes of mind and wandering trials alike
+        assert other["trial"].unique().tolist() == [2, 3]
+        assert sorted(j_shaped.index.tolist() + other.index.tolist()) == list(
+            rows.index
+        )
+
+    def test_j_shaped_set_is_the_original_selection(self, trial_set_utils):
+        rows = _session_rows()
+        new, columns = trial_set_utils.prepare_trials(rows.copy(), None)
+        old, old_columns = trial_set_utils.prepare_j_shaped_trials(rows.copy(), None)
+        pd.testing.assert_frame_equal(new, old)
+        assert columns == old_columns
+
+    def test_interpolates_each_trial_of_the_set(self, trial_set_utils):
+        out = trial_set_utils.interpolate_trials(
+            _session_rows(), None, "change_of_mind", n_points=5
+        )
+
+        assert out["trial"].tolist() == [2] * 5 + [3] * 5
+        assert out["trial_step"].tolist() == list(range(5)) * 2
+        np.testing.assert_allclose(out["trial_length"], [0, 0.2, 0.4, 0.6, 0.8] * 2)
+        # Derived columns as in InterpolatedTrials (flip: right choice -> 1)
+        flip = np.r_[np.ones(5), -np.ones(5)]
+        np.testing.assert_allclose(out["velocity_x_fliped"], 2.0 * flip)
+
+    def test_a_set_without_trials_is_an_empty_frame(self, trial_set_utils):
+        rows = _session_rows()
+        rows = rows[rows.trial == 1]
+        full = trial_set_utils.interpolate_trials(
+            _session_rows(), None, "change_of_mind", n_points=5
+        )
+
+        empty = trial_set_utils.interpolate_trials(
+            rows, None, "change_of_mind", n_points=5
+        )
+
+        assert empty.empty
+        assert set(empty.columns) == set(full.columns)
+
+    def test_unknown_set_is_refused(self, trial_set_utils):
+        with pytest.raises(ValueError, match="trial_set"):
+            trial_set_utils.prepare_trials(_session_rows(), None, "wandering")
+
+
+class TestChangeOfMindTrials:
+    def _make(self, interp_module, trial_set_utils, monkeypatch, rows):
+        monkeypatch.setitem(sys.modules, "vr4mice.analysis.utils", trial_set_utils)
+        monkeypatch.setattr(interp_module.vr4mice, "FailedSession", _FailedSessions)
+        monkeypatch.setattr(_FailedSessions, "entries", [])
+        monkeypatch.setattr(
+            interp_module.InterpolatedTrials,
+            "load_inputs",
+            staticmethod(lambda key: None if rows is None else (rows, None)),
+        )
+        inserted = []
+        table = interp_module.ChangeOfMindTrials()
+        table.insert1 = inserted.append
+        interp_module.ChangeOfMindTrials.make(table, {"dataset": "d"})
+        return inserted, _FailedSessions.entries
+
+    def test_stores_the_non_j_shaped_trials_with_their_times(
+        self, interp_module, trial_set_utils, monkeypatch
+    ):
+        inserted, failures = self._make(
+            interp_module, trial_set_utils, monkeypatch, _session_rows()
+        )
+
+        assert not failures
+        (row,) = inserted
+        n = 100  # samples per trial, as InterpolatedTrials
+        assert set(row) == {"dataset", *interp_module.ChangeOfMindTrials.columns}
+        np.testing.assert_array_equal(row["trial"], [2] * n + [3] * n)
+        np.testing.assert_array_equal(row["trial_step"], np.tile(np.arange(n), 2))
+        # Sample times over each trial's rows (trial 2: rows 10-19)
+        np.testing.assert_allclose(row["step_time"][[0, n - 1]], [0.2, 0.38])
+        np.testing.assert_allclose(row["trial_duration"][[0, n]], [3.0, 12.0])
+        np.testing.assert_allclose(row["x_flipped"], row["x"] * row["flip_one_side"])
+        assert all(len(v) == 2 * n for k, v in row.items() if k != "dataset")
+
+    def test_session_with_only_j_shaped_trials_stores_empty_arrays(
+        self, interp_module, trial_set_utils, monkeypatch
+    ):
+        rows = _session_rows()
+        inserted, failures = self._make(
+            interp_module, trial_set_utils, monkeypatch, rows[rows.trial == 1]
+        )
+
+        assert not failures
+        (row,) = inserted
+        assert all(len(v) == 0 for k, v in row.items() if k != "dataset")
+
+    def test_inputs_read_by_the_interpolation_are_declared_parents(
+        self, interp_module
+    ):
+        parents = interp_module.ChangeOfMindTrials.definition.split("---")[0]
+        assert "-> InterpolatedTrials" in parents
+        # distance_to_choice reads the box: a session without it must wait
+        assert "-> base_analysis.BoxDataFrame" in parents
+
+    def test_missing_kinematics_fail_the_session(
+        self, interp_module, trial_set_utils, monkeypatch
+    ):
+        inserted, failures = self._make(
+            interp_module, trial_set_utils, monkeypatch, None
+        )
+
+        assert not inserted
+        ((dataset, table, reason),) = failures
+        assert (dataset, table) == ("d", "ChangeOfMindTrials")
+        assert "OfflineKinematics" in reason
+
+
+class _Columns:
+    """A table restricted to one session: fetch1 returns stored columns."""
+
+    def __init__(self, **columns):
+        self.columns = columns
+
+    def __and__(self, _key):
+        return self
+
+    def fetch1(self, *names):
+        values = tuple(self.columns[name] for name in names)
+        return values[0] if len(values) == 1 else values
+
+
+class TestTrialSamples:
+    def _samples(self, interp_module, monkeypatch, sample_trials=(1.0, 1.0, 3.0)):
+        source = object()
+        j_trials = {0: 1.0, 1: 1.0, 2: 3.0}  # stored as DataFrame.to_dict()
+        interpolated = _Columns(
+            trial=j_trials,
+            x={0: 0.0, 1: 1.0, 2: 3.0},
+            y={0: 0.0, 1: 1.0, 2: 3.0},
+            heading_dir={0: 10.0, 1: 10.0, 2: 30.0},
+        )
+        interpolated.load_inputs = lambda key: (source, "box")
+        monkeypatch.setattr(interp_module, "InterpolatedTrials", interpolated)
+        monkeypatch.setattr(
+            interp_module,
+            "TrialSampleTimes",
+            _Columns(
+                trial=np.array(sample_trials),
+                trial_step=np.array([0, 1, 0]),
+                step_time=np.array([1.0, 1.1, 3.0]),
+            ),
+        )
+        monkeypatch.setattr(
+            interp_module,
+            "ChangeOfMindTrials",
+            _Columns(
+                trial=np.array([2, 2]),
+                trial_step=np.array([0, 1]),
+                step_time=np.array([2.0, 2.1]),
+                x=np.array([2.0, 2.5]),
+                y=np.array([2.0, 2.5]),
+                heading_dir=np.array([175.0, -175.0]),
+            ),
+        )
+        circular = {
+            "j_shaped": pd.DataFrame(
+                {"trial": [1, 1, 3], "heading_dir": [10.0, 10.0, 30.0]}
+            ),
+            "change_of_mind": pd.DataFrame(
+                {"trial": [2, 2], "heading_dir": [175.0, -175.0]}
+            ),
+        }
+
+        def prepare_trials(rows, box, trial_set):
+            assert rows is source and box == "box"
+            return trial_set, []
+
+        utils = SimpleNamespace(
+            prepare_trials=prepare_trials,
+            circular_trial_values=lambda trial_set, column: circular[trial_set],
+        )
+        monkeypatch.setitem(sys.modules, "vr4mice.analysis.utils", utils)
+        return interp_module.trial_samples({"dataset": "d"})
+
+    def test_both_sets_in_trial_order(self, interp_module, monkeypatch):
+        samples = self._samples(interp_module, monkeypatch)
+
+        assert samples["trial"].tolist() == [1, 1, 2, 2, 3]
+        assert samples["trial_step"].tolist() == [0, 1, 0, 1, 0]
+        assert samples["j_shaped"].tolist() == [True, True, False, False, True]
+        assert samples["step_time"].tolist() == [1.0, 1.1, 2.0, 2.1, 3.0]
+        assert samples["x"].tolist() == [0.0, 1.0, 2.0, 2.5, 3.0]
+        assert samples["heading_dir"].tolist() == [10, 10, 175, -175, 30]
+        assert samples["stored_heading_dir"].tolist() == [10, 10, 175, -175, 30]
+
+    def test_stale_sample_times_are_refused(self, interp_module, monkeypatch):
+        with pytest.raises(ValueError, match="repopulate TrialSampleTimes"):
+            self._samples(interp_module, monkeypatch, sample_trials=(1.0, 1.0, 4.0))

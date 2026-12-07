@@ -214,6 +214,11 @@ if __name__ == "__main__":
             logger=logger,
         )
         populate_pending(
+            interpolated_trajectories.ChangeOfMindTrials,
+            interpolated_trajectories.ChangeOfMindTrials().key_source,
+            logger=logger,
+        )
+        populate_pending(
             interpolated_trajectories.MeanXYTrajectory,
             interpolated_trajectories.InterpolatedTrials,
             logger=logger,
@@ -242,6 +247,7 @@ if __name__ == "__main__":
 
         interpolated_trajectories.InterpolatedTrials().populate(keys)
         interpolated_trajectories.TrialSampleTimes().populate(keys)
+        interpolated_trajectories.ChangeOfMindTrials().populate(keys)
 
         interpolated_trajectories.MeanXYTrajectory().populate()
         interpolated_trajectories.YBinnedXYTrajectory().populate()
