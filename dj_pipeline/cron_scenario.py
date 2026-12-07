@@ -245,6 +245,14 @@ def main():
             ),
         )
         run_step(
+            "interpolated_trajectories.ChangeOfMindTrials.populate",
+            lambda: populate_pending(
+                interpolated_trajectories.ChangeOfMindTrials,
+                interpolated_trajectories.ChangeOfMindTrials().key_source,
+                logger=logger,
+            ),
+        )
+        run_step(
             "interpolated_trajectories.MeanXYTrajectory.populate",
             lambda: populate_pending(
                 interpolated_trajectories.MeanXYTrajectory,

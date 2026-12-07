@@ -25,6 +25,7 @@ import datajoint as dj
 import numpy as np
 import pandas as pd
 
+from vr4mice.schema import base_analysis  # ObjectGeometry parent
 from vr4mice.schema import interpolated_trajectories  # MouseVisionSamples parent
 from vr4mice.schema import vr4mice
 from vr4mice.utils.logger import Logger
@@ -1250,9 +1251,27 @@ class FrameVisibility(dj.Computed):
     def screen_at_samples(cls, key):
         """Frame on screen at each ``TrialSampleTimes`` sample of one session.
 
+        ``screen_at_times`` at the InterpolatedTrials (J-shaped) samples.
+        """
+        from vr4mice.schema.interpolated_trajectories import TrialSampleTimes
+
+        return cls.screen_at_times(
+            key,
+            *(TrialSampleTimes & key).fetch1("trial", "trial_step", "step_time"),
+        )
+
+    @classmethod
+    def screen_at_times(cls, key, trial, trial_step, sample_time):
+        """Frame on screen at given trial samples of one session.
+
         Each sample time is mapped to the video clock (``step_video_time``)
         and takes the last described frame captured at or before it: the
         screen as recorded, so the display lag is already in the frames.
+
+        Args:
+            key: Session key.
+            trial, trial_step: Trial and sample index of each sample.
+            sample_time: Sample times, game seconds (``State.step_time``).
 
         Returns:
             Dict of arrays aligned with the samples: ``trial``, ``trial_step``,
@@ -1266,11 +1285,7 @@ class FrameVisibility(dj.Computed):
             trial_scene_shown,
             visibility_at_times,
         )
-        from vr4mice.schema.interpolated_trajectories import TrialSampleTimes
 
-        trial, trial_step, sample_time = (TrialSampleTimes & key).fetch1(
-            "trial", "trial_step", "step_time"
-        )
         sample_time = np.asarray(sample_time, dtype=float)
         descriptors = (cls & key).fetch1("descriptors")
         step_time, step_video_time, source, starts, onset_frames = (
@@ -1395,16 +1410,19 @@ class FrameVisibility(dj.Computed):
 class MouseVisionSamples(dj.Computed):
     """Approximate mouse view of the target and distractor at each trial sample.
 
-    For each ``TrialSampleTimes`` sample (active trial phase only) whose frame
-    on screen shows the trial's scene (``FrameVisibility.screen_at_samples``),
+    For each interpolated trial sample (active trial phase only) whose frame
+    on screen shows the trial's scene (``FrameVisibility.screen_at_times``),
     the panel is segmented with the session's ``FrameVisibility`` calibration,
     projected into the eye's angular field and filtered with the mouse
     contrast sensitivity function (``analysis.mouse_vision_filter``). The eye
-    is at the head centre (``InterpolatedTrials`` x, y) at a fixed height,
-    with the gaze along ``heading_dir``, re-interpolated on the circle from
-    the same rows (``utils.circular_trial_values``): the stored one is
-    splined through the raw degrees, wrong in trials crossing +-180
-    (``heading_correction_deg``: circular minus stored). The visual field
+    is at the head centre (x, y) at a fixed height, with the gaze along
+    ``heading_dir``, re-interpolated on the circle from the same rows
+    (``interpolated_trajectories.trial_samples``): the stored one is splined
+    through the raw degrees, wrong in trials crossing +-180
+    (``heading_correction_deg``: circular minus stored). Samples cover every
+    interpolated trial, in trial order: the J-shaped trials of
+    ``InterpolatedTrials`` (``j_shaped`` True) and the others, changes of mind
+    and wandering trials, of ``ChangeOfMindTrials`` (``j_shaped`` False). The visual field
     limit applies to each ray, not to the heading: a heading beyond
     ``field_half_width_deg`` can still see part of the screen. Per object
     (``t_`` target, ``d_`` distractor): ``screen_deg2``, the solid angle of
@@ -1414,17 +1432,18 @@ class MouseVisionSamples(dj.Computed):
     peak filtered response on the visible part (threshold units, 1 =
     detection threshold). The distractor is 0 in tasks without one. NaN for
     samples without a frame showing the trial's scene. ``params`` holds
-    everything the values depend on: rebuilding ``TrialSampleTimes`` or
-    ``FrameVisibility`` deletes the row. Populated by the input video
+    everything the values depend on: rebuilding ``TrialSampleTimes``,
+    ``ChangeOfMindTrials`` or ``FrameVisibility`` deletes the row. Populated by the input video
     pipeline on machines with access to the recordings.
     """
 
     definition = """
     -> FrameVisibility
     -> interpolated_trajectories.TrialSampleTimes
+    -> interpolated_trajectories.ChangeOfMindTrials
     ---
     params: <blob>       # all parameters used: model_params, screen, calibration, CSF, segmentation, heading
-    descriptors: <blob>  # column arrays, one entry per TrialSampleTimes sample
+    descriptors: <blob>  # column arrays, one entry per interpolated trial sample (J-shaped and change of mind)
     """
 
     # Parameters of make(), stored in each row (params) with the filter's
@@ -1474,12 +1493,8 @@ class MouseVisionSamples(dj.Computed):
             WHITE,
             segment_frame,
         )
-        from vr4mice.analysis.utils import (
-            circular_trial_values,
-            prepare_j_shaped_trials,
-        )
         from vr4mice.schema.decision import SessionLabel
-        from vr4mice.schema.interpolated_trajectories import InterpolatedTrials
+        from vr4mice.schema.interpolated_trajectories import trial_samples
 
         label = (vr4mice.Dataset & key).fetch1("session_label")
         set_name, stage_name = (
@@ -1492,34 +1507,16 @@ class MouseVisionSamples(dj.Computed):
             (WHITE, BLACK) if set_name == "contrast_white_target" else (BLACK, WHITE)
         )
 
-        samples = FrameVisibility.screen_at_samples(key)
-        # Stored with DataFrame.to_dict(): {row index: value}, in row order
-        trial, x, y, stored_heading = (
-            pd.Series(values, dtype=float).to_numpy()
-            for values in (InterpolatedTrials & key).fetch1(
-                "trial", "x", "y", "heading_dir"
-            )
+        poses = trial_samples(key)
+        samples = FrameVisibility.screen_at_times(
+            key,
+            poses["trial"].to_numpy(),
+            poses["trial_step"].to_numpy(),
+            poses["step_time"].to_numpy(),
         )
-        if not np.array_equal(trial, samples["trial"].astype(float)):
-            raise ValueError(
-                "InterpolatedTrials and TrialSampleTimes samples differ: "
-                "repopulate TrialSampleTimes"
-            )
-        # The stored heading is splined through the raw degrees: wrong in
-        # trials crossing +-180. Same samples, interpolated on the circle.
-        loaded = InterpolatedTrials.load_inputs(key)
-        if loaded is None:
-            raise ValueError("Missing OfflineKinematics")
-        circular = circular_trial_values(
-            prepare_j_shaped_trials(*loaded)[0], "heading_dir"
-        )
-        if not np.array_equal(circular["trial"].to_numpy(dtype=float), trial):
-            raise ValueError(
-                f"{len(circular)} circular heading samples do not match the "
-                f"{len(trial)} stored in InterpolatedTrials: repopulate "
-                "InterpolatedTrials"
-            )
-        heading = circular["heading_dir"].to_numpy(dtype=float)
+        x, y = poses["x"].to_numpy(), poses["y"].to_numpy()
+        heading = poses["heading_dir"].to_numpy(dtype=float)
+        stored_heading = poses["stored_heading_dir"].to_numpy(dtype=float)
         p = cls.model_params
         eyes = mv.rig_eye_position(
             x, y, screen_y_cm=p["screen_y_cm"], eye_height_mm=p["eye_height_mm"]
@@ -1534,12 +1531,13 @@ class MouseVisionSamples(dj.Computed):
         object_labels = {"t": target, "d": distractor if has_distractor else None}
         return {
             "samples": samples,
+            "j_shaped": poses["j_shaped"].to_numpy(dtype=bool),
             "frame_ids": np.where(
                 shown, np.nan_to_num(samples["frame_id"], nan=-1), -1
             ).astype(np.int64),
             "eyes": eyes,
             "headings": heading,
-            # deg, circular minus stored InterpolatedTrials heading_dir
+            # deg, circular minus stored (Interpolated/ChangeOfMind) heading_dir
             "heading_corrections": (heading - stored_heading + 180) % 360 - 180,
             "read_panels": FrameVisibility._panel_reader(
                 (StepVideoFrame & key).fetch1()
@@ -1567,10 +1565,12 @@ class MouseVisionSamples(dj.Computed):
                     "has_occluders": has_occluders,
                     "object_labels": object_labels,
                 },
-                "eye": "head centre: InterpolatedTrials x, y",
+                "eye": "head centre: InterpolatedTrials / ChangeOfMindTrials x, y",
                 "heading": "OfflineKinematics heading_dir, cubic spline on the "
-                "circle at the InterpolatedTrials samples "
-                "(utils.circular_trial_values)",
+                "circle at the InterpolatedTrials / ChangeOfMindTrials samples "
+                "(interpolated_trajectories.trial_samples)",
+                "samples": "every interpolated trial: InterpolatedTrials "
+                "(J-shaped, times from TrialSampleTimes) and ChangeOfMindTrials",
             },
         }
 
@@ -1593,6 +1593,7 @@ class MouseVisionSamples(dj.Computed):
             "trial": samples["trial"],
             "trial_step": samples["trial_step"],
             "step_time": samples["step_time"],
+            "j_shaped": inputs["j_shaped"],
             "frame_id": inputs["frame_ids"],
             "eye_x_mm": eyes[:, 0],
             "eye_distance_mm": eyes[:, 1],
@@ -1614,6 +1615,7 @@ class MouseVisionSamples(dj.Computed):
             "trial",
             "trial_step",
             "step_time",
+            "j_shaped",
             "frame_id",
             "eye_x_mm",
             "eye_distance_mm",
@@ -1720,3 +1722,219 @@ class MouseVisionSamples(dj.Computed):
         for ax in axes[:2]:
             ax.axis("off")
         return axes, mv.measure_sample((rgb, eye, heading), **config)
+
+
+@schema
+class ObjectGeometry(dj.Computed):
+    """Distance and bearing from the mouse to the task's sites, per sample.
+
+    Same rows and pose as ``MouseVisionSamples`` (head centre and circular
+    heading at each sample of every interpolated trial, J-shaped or not:
+    ``j_shaped``). Sites
+    (``analysis.object_geometry``), fixed left and right so the same rows serve
+    left/right and target/distractor analyses (``assign_roles``):
+
+    - ``left_object``, ``right_object``: the virtual objects, at Unity
+      ``(-+spread, target_distance)`` (``GuiParams.target_spread_param``,
+      ``Metadata.target_distance`` per trial);
+    - ``left_edge``, ``right_edge``: the inner edges of the slit walls, at
+      ``(-+aperture / 2, slit_depth / 2)``; NaN in trials without slit walls
+      (``State.occlusion_type`` != 1). Aperture 12 has walls (at +-6);
+    - ``left_port``, ``right_port``: the report ports, the mean rewarded
+      position of each side (``BoxDataFrame`` ``l_reward_*``, ``r_reward_*``).
+
+    Per site ``{site}_distance_cm`` and ``{site}_bearing_deg`` (0 ahead,
+    positive to the mouse's right), arena-equivalent for the Unity sites, which
+    also get ``{site}_distance_unity`` and ``{site}_bearing_unity_deg``. Per
+    sample also ``target_left`` (the trial's target side, 1 left, 0 right,
+    from ``MouseState.obj_left``), ``aperture`` and ``occlusion_type``. NaN
+    where the pose is unknown. ``BoxDataFrame`` (the ports) is a declared
+    parent: a session without it waits instead of failing.
+    """
+
+    definition = """
+    -> MouseVisionSamples
+    -> base_analysis.BoxDataFrame
+    ---
+    params: <blob>       # coordinate map, site positions and their sources, conventions
+    descriptors: <blob>  # column arrays, one entry per MouseVisionSamples sample
+    """
+
+    def make(self, key):
+        """Populate one session and record session-specific failures."""
+        table_name = self.__class__.__name__
+        if vr4mice.FailedSession.should_skip(key, table_name, logger):
+            return
+        if not self._parent_is_current(key):
+            # Not a failure of this session: it would stay skipped after the
+            # parent is rebuilt
+            logger.warning(
+                "%s: MouseVisionSamples of %s predates the change-of-mind "
+                "samples (no j_shaped column): drop and repopulate it first",
+                table_name,
+                key["dataset"],
+            )
+            return
+        try:
+            self.insert1(self._compute(key))
+        except Exception as err:
+            _record_failure(key["dataset"], table_name, err)
+
+    @staticmethod
+    def _parent_is_current(key):
+        """Whether the MouseVisionSamples row has the samples of both trial sets."""
+        return "j_shaped" in (MouseVisionSamples & key).fetch1("descriptors")
+
+    @staticmethod
+    def _per_trial(values, trials, name):
+        """Per-sample values of a per-trial array indexed ``[trial - 1]``."""
+        values = np.asarray(values, dtype=float).ravel()
+        if trials.size and (trials.min() < 1 or trials.max() > values.size):
+            raise ValueError(
+                f"{name} has {values.size} trials; samples reach trial {trials.max()}"
+            )
+        return values[trials - 1]
+
+    @classmethod
+    def _inputs(cls, key):
+        """Pose, per-trial settings and site positions of one session."""
+        from vr4mice.analysis import object_geometry as sg
+        from vr4mice.analysis.analysis import resolve_unity_arena_size
+
+        samples = (MouseVisionSamples & key).fetch1("descriptors")
+        screen_y_cm = (MouseVisionSamples & key).fetch1("params")["screen_y_cm"]
+        trial = np.asarray(samples["trial"], dtype=np.int64)
+        pose = {
+            "x_cm": np.asarray(samples["eye_x_mm"], dtype=float) / 10.0,
+            "y_cm": screen_y_cm - np.asarray(samples["eye_distance_mm"], float) / 10,
+            "heading_deg": np.asarray(samples["heading_dir"], dtype=float),
+        }
+
+        aperture, object_z, slit_depth = (vr4mice.Metadata & key).fetch1(
+            "slit_size", "target_distance", "trial_slit_depth"
+        )
+        gui = (vr4mice.GuiParams & key).fetch1() if vr4mice.GuiParams & key else {}
+        spread = gui.get("target_spread_param")
+        if spread is None or not np.size(spread):
+            raise ValueError(
+                "No GuiParams.target_spread_param: object positions unknown"
+            )
+        spread = float(np.ravel(spread)[0])
+        if object_z is None:  # older sessions: the session setting
+            object_z = np.full(
+                np.size(aperture), float(np.ravel(gui["target_distance_param"])[0])
+            )
+        occlusion_type = (vr4mice.State & key).fetch1("occlusion_type")
+        per_trial = {
+            "aperture": cls._per_trial(aperture, trial, "Metadata.slit_size"),
+            "object_z": cls._per_trial(object_z, trial, "Metadata.target_distance"),
+            "slit_depth": cls._per_trial(
+                slit_depth, trial, "Metadata.trial_slit_depth"
+            ),
+            "occlusion_type": cls._per_trial(
+                occlusion_type, trial, "State.occlusion_type"
+            ),
+        }
+
+        episode = (vr4mice.State & key).fetch1("episode")
+        obj_left, iti = (vr4mice.MouseState & key).fetch1("obj_left", "iti")
+        sides, mixed = sg.trial_values(
+            episode, obj_left, np.asarray(iti, float).ravel() == 0
+        )
+        target_left = np.array([sides.get(int(t), np.nan) for t in trial])
+
+        box = (base_analysis.BoxDataFrame & key).fetch1()
+        ports = {
+            f"{side}_port": tuple(
+                float(np.ravel(box[f"{side[0]}_reward_{axis}"])[0])
+                if box.get(f"{side[0]}_reward_{axis}") is not None
+                else np.nan
+                for axis in ("x", "z")  # BoxDataFrame "z" is arena y (cm)
+            )
+            for side in ("left", "right")
+        }
+        arena_size = np.asarray(resolve_unity_arena_size(key), dtype=float)
+        arena = sg.ArenaMap(arena_size)
+        return {
+            "samples": samples,
+            "pose": pose,
+            "per_trial": per_trial,
+            "target_left": target_left,
+            "sites": sg.unity_sites(
+                spread,
+                per_trial["object_z"],
+                per_trial["aperture"],
+                per_trial["slit_depth"],
+                per_trial["occlusion_type"],
+            ),
+            "ports": ports,
+            "arena": arena,
+            "params": {
+                "unity_arena_size": arena_size.tolist(),
+                "cm_per_unity": {"x": arena.cm_per_x, "z": arena.cm_per_z},
+                "screen_y_cm": float(screen_y_cm),
+                "object_spread_unity": spread,
+                "object_z_unity": sorted(
+                    set(np.unique(per_trial["object_z"]).tolist())
+                ),
+                "slit_depth_unity": sorted(
+                    set(np.unique(per_trial["slit_depth"]).tolist())
+                ),
+                "ports_cm": {name: list(xy) for name, xy in ports.items()},
+                "trials_with_mixed_target_side": mixed,
+                "sources": {
+                    "pose": "MouseVisionSamples descriptors (head centre, circular heading)",
+                    "objects": "GuiParams.target_spread_param, Metadata.target_distance",
+                    "edges": "Metadata.slit_size, Metadata.trial_slit_depth, "
+                    "State.occlusion_type",
+                    "ports": "BoxDataFrame l_reward_x/z, r_reward_x/z",
+                    "target_left": "MouseState.obj_left over each trial's non-ITI steps",
+                },
+                "bearing": "deg from the gaze, positive to the mouse's right",
+            },
+        }
+
+    @classmethod
+    def _compute(cls, key):
+        """Row of one session."""
+        from vr4mice.analysis.object_geometry import describe_sites
+
+        inputs = cls._inputs(key)
+        samples, pose = inputs["samples"], inputs["pose"]
+        descriptors = {
+            "trial": np.asarray(samples["trial"]),
+            "trial_step": np.asarray(samples["trial_step"]),
+            "step_time": np.asarray(samples["step_time"]),
+            "j_shaped": np.asarray(samples["j_shaped"], dtype=bool),
+            "target_left": inputs["target_left"],
+            "aperture": inputs["per_trial"]["aperture"],
+            "occlusion_type": inputs["per_trial"]["occlusion_type"],
+            **describe_sites(
+                pose["x_cm"],
+                pose["y_cm"],
+                pose["heading_deg"],
+                inputs["sites"],
+                inputs["ports"],
+                inputs["arena"],
+            ),
+        }
+        return {**key, "params": inputs["params"], "descriptors": descriptors}
+
+    def trial_progress(self, roles=False):
+        """Return the descriptors of each sample, one row per dataset, trial and
+        ``trial_step``, to merge with ``MouseVisionSamples.trial_progress``.
+
+        Args:
+            roles: Also add ``target_*`` and ``distractor_*`` columns
+                (``object_geometry.assign_roles``).
+        """
+        from vr4mice.analysis.object_geometry import assign_roles
+
+        parts = [
+            pd.DataFrame({"dataset": key["dataset"], **descriptors})
+            for key, descriptors in zip(*self.fetch("KEY", "descriptors"))
+        ]
+        if not parts:
+            return pd.DataFrame(columns=["dataset", "trial", "trial_step"])
+        df = pd.concat(parts, ignore_index=True)
+        return assign_roles(df) if roles else df

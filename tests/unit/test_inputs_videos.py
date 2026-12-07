@@ -155,6 +155,16 @@ def test_query_frames_use_the_stored_corrected_obs_clock(video_schema, monkeypat
     assert alignment.align_step_to_frames({}, [0.0], displayed=False) == [None]
 
 
+def _set_package_attr(monkeypatch, package, name, value):
+    """Set ``package.name`` for one test and restore it exactly afterwards.
+
+    Through the instance ``__dict__``: ``monkeypatch.setattr`` restores from
+    it, and the conftest MagicMock packages keep their children elsewhere, so
+    it would delete the attribute for the tests that follow.
+    """
+    monkeypatch.setitem(vars(package), name, value)
+
+
 class _Rows:
     """Table stand-in: rows (dicts) restricted by dict keys they share."""
 
@@ -1475,11 +1485,11 @@ class TestObsAlignment:
                     [{a: row[a] for a in attributes}] if send_time is not None else []
                 )
 
-        monkeypatch.setattr(
+        _set_package_attr(
+            monkeypatch,
             sys.modules["vr4mice.schema"],
             "dlc",
             SimpleNamespace(DLCProcessor=DLCProcessor()),
-            raising=False,
         )
 
     def test_photodiode_is_used_when_present(self, video_schema, monkeypatch):
@@ -1619,7 +1629,8 @@ class TestFrameVisibilityMake:
 
         n = len(session.iti)
         trial = np.cumsum(np.r_[0, np.diff(session.iti) < 0])  # +1 at each start
-        tables = video_schema.vr4mice
+        tables = SimpleNamespace(FailedSession=video_schema.vr4mice.FailedSession)
+        monkeypatch.setattr(video_schema, "vr4mice", tables)
         tables.Dataset = _Rows({**key, "session_label": label})
         tables.State = _Rows({**key, "episode": trial, "occlusion_type": None})
         tables.MouseState = _Rows(
@@ -1805,7 +1816,8 @@ class TestPrecisionAndRobustness:
 class TestMouseVisionSamples:
     """MouseVisionSamples inputs and row, on synthetic samples and panels."""
 
-    KEY = {"dataset": "Xestia_2026-07-30_1"}
+    # A label only: every table, video and module below is a stub
+    KEY = {"dataset": "synthetic_session"}
 
     def _compute(self, video_schema, monkeypatch, set_name):
         import frame_visibility
@@ -1826,8 +1838,8 @@ class TestMouseVisionSamples:
             ("mouse_vision_filter", mouse_vision_filter),
         ):
             monkeypatch.setitem(sys.modules, f"vr4mice.analysis.{name}", module)
-            monkeypatch.setattr(
-                sys.modules["vr4mice.analysis"], name, module, raising=False
+            _set_package_attr(
+                monkeypatch, sys.modules["vr4mice.analysis"], name, module
             )
         label = "contrast_v1"
         monkeypatch.setitem(
@@ -1839,48 +1851,41 @@ class TestMouseVisionSamples:
                 )
             ),
         )
-        # Four samples: the 2nd has no frame, the 4th still shows the ITI
-        trials = _Rows(
+        # Four samples: the 2nd has no frame, the 4th still shows the ITI.
+        # Trial 1 is J-shaped, trial 2 a change of mind; trial 2's stored
+        # heading is 5 deg off the circular one used for the gaze
+        poses = pd.DataFrame(
             {
-                **self.KEY,
-                "trial": {0: 1, 1: 1, 2: 2, 3: 2},
-                "x": {0: 0.0, 1: 0.0, 2: 5.0, 3: 5.0},
-                "y": {0: 7.0, 1: 7.0, 2: 17.0, 3: 17.0},
-                # Trial 2 stored 5 deg off: the heading comes from the
-                # circular interpolation below
-                "heading_dir": {0: 0.0, 1: 0.0, 2: 25.0, 3: 25.0},
+                "trial": [1, 1, 2, 2],
+                "trial_step": [0, 1, 0, 1],
+                "step_time": [1.0, 1.1, 5.0, 5.1],
+                "x": [0.0, 0.0, 5.0, 5.0],
+                "y": [7.0, 7.0, 17.0, 17.0],
+                "heading_dir": [0.0, 0.0, 30.0, 30.0],
+                "stored_heading_dir": [0.0, 0.0, 25.0, 25.0],
+                "j_shaped": [True, True, False, False],
             }
         )
-        source_rows = object()
-        trials.load_inputs = lambda key: (source_rows, "box")
         monkeypatch.setitem(
             sys.modules,
             "vr4mice.schema.interpolated_trajectories",
-            SimpleNamespace(InterpolatedTrials=trials),
+            SimpleNamespace(trial_samples=lambda key: poses),
         )
 
-        def circular_trial_values(rows, column):
-            assert rows is source_rows and column == "heading_dir"
-            return pd.DataFrame(
-                {"trial": [1, 1, 2, 2], "heading_dir": [0.0, 0.0, 30.0, 30.0]}
-            )
+        def screen_at_times(key, trial, trial_step, sample_time):
+            # The frames are looked up at the samples of both trial sets
+            assert trial.tolist() == [1, 1, 2, 2]
+            assert sample_time.tolist() == [1.0, 1.1, 5.0, 5.1]
+            return {
+                "trial": np.asarray(trial),
+                "trial_step": np.asarray(trial_step),
+                "step_time": np.asarray(sample_time),
+                "frame_id": np.array([10.0, np.nan, 11.0, 12.0]),
+                "scene_shown": np.array([True, False, True, False]),
+            }
 
-        utils = SimpleNamespace(
-            prepare_j_shaped_trials=lambda rows, box: (rows, []),
-            circular_trial_values=circular_trial_values,
-        )
-        monkeypatch.setitem(sys.modules, "vr4mice.analysis.utils", utils)
-        monkeypatch.setattr(
-            sys.modules["vr4mice.analysis"], "utils", utils, raising=False
-        )
-        samples = {
-            "trial": np.array([1, 1, 2, 2]),
-            "trial_step": np.array([0, 1, 0, 1]),
-            "step_time": np.array([1.0, 1.1, 5.0, 5.1]),
-            "frame_id": np.array([10.0, np.nan, 11.0, 12.0]),
-            "scene_shown": np.array([True, False, True, False]),
-        }
-        tables = video_schema.vr4mice
+        tables = SimpleNamespace(FailedSession=video_schema.vr4mice.FailedSession)
+        monkeypatch.setattr(video_schema, "vr4mice", tables)
         tables.Dataset = _Rows({**self.KEY, "session_label": label})
         tables.State = _Rows({**self.KEY, "occlusion_type": None})
         tables.GuiParams = _Rows()
@@ -1890,7 +1895,7 @@ class TestMouseVisionSamples:
             visibility, "fetch1", lambda *_: {"parameters": params}, raising=False
         )
         monkeypatch.setattr(
-            visibility, "screen_at_samples", staticmethod(lambda key: samples)
+            visibility, "screen_at_times", staticmethod(screen_at_times)
         )
         monkeypatch.setattr(
             visibility, "_panel_reader", staticmethod(lambda video: read_panels)
@@ -1918,6 +1923,7 @@ class TestMouseVisionSamples:
         assert d["eye_x_mm"].tolist() == [0, 0, 50, 50]
         assert d["heading_dir"].tolist() == [0, 0, 30, 30]
         assert d["heading_correction_deg"].tolist() == [0, 0, 5, 5]
+        assert d["j_shaped"].tolist() == [True, True, False, False]
         expected = mv.measure_sample(
             (panel, np.array([50.0, 100.0, 15.0]), 30.0),
             segment=lambda rgb: fv.segment_frame(rgb, fv.DEFAULT_PARAMS),
@@ -1941,6 +1947,7 @@ class TestMouseVisionSamples:
             "d": fv.BLACK,
         }
         assert "circle" in params["heading"]
+        assert "ChangeOfMindTrials" in params["samples"]
 
     def test_black_target_swaps_the_objects(self, video_schema, monkeypatch):
         white, *_ = self._compute(video_schema, monkeypatch, "contrast_white_target")
@@ -1951,3 +1958,167 @@ class TestMouseVisionSamples:
                 black["descriptors"][f"d_{column}"],
                 equal_nan=True,
             )
+
+
+class TestObjectGeometry:
+    """ObjectGeometry inputs and row, on stubbed tables (no data, no DB)."""
+
+    KEY = {"dataset": "synthetic_session"}  # a label only
+
+    def _compute(self, video_schema, monkeypatch, gui=None):
+        import object_geometry
+
+        monkeypatch.setitem(
+            sys.modules, "vr4mice.analysis.object_geometry", object_geometry
+        )
+        _set_package_attr(
+            monkeypatch,
+            sys.modules["vr4mice.analysis"],
+            "object_geometry",
+            object_geometry,
+        )
+        analysis = SimpleNamespace(
+            resolve_unity_arena_size=lambda key: np.array([-9.0, 9.0, -10.0, -2.0])
+        )
+        monkeypatch.setitem(sys.modules, "vr4mice.analysis.analysis", analysis)
+        _set_package_attr(
+            monkeypatch, sys.modules["vr4mice.analysis"], "analysis", analysis
+        )
+        box = _Rows(
+            {
+                **self.KEY,
+                "l_reward_x": [-19.0],
+                "l_reward_z": [19.5],
+                "r_reward_x": [19.0],
+                "r_reward_z": [16.6],
+            }
+        )
+        monkeypatch.setattr(
+            video_schema, "base_analysis", SimpleNamespace(BoxDataFrame=box)
+        )
+        # Trials 1 and 2, three samples each; the last sample has no pose.
+        # Pose: head at x = -12 cm, y = 0 (240 mm... from a screen at 27 cm)
+        samples = {
+            "trial": np.array([1, 1, 1, 2, 2, 2]),
+            "trial_step": np.array([0, 1, 2, 0, 1, 2]),
+            "step_time": np.array([1.0, 1.1, 1.2, 5.0, 5.1, 5.2]),
+            "eye_x_mm": np.array([-120.0] * 5 + [np.nan]),
+            "eye_distance_mm": np.array([270.0] * 5 + [np.nan]),
+            "heading_dir": np.array([0.0, 0.0, 90.0, 0.0, 0.0, np.nan]),
+            "j_shaped": np.array([True] * 3 + [False] * 3),
+        }
+        parent = {"descriptors": samples, "params": {"screen_y_cm": 27.0}}
+        monkeypatch.setattr(
+            video_schema.MouseVisionSamples,
+            "fetch1",
+            lambda attribute: parent[attribute],
+            raising=False,
+        )
+        tables = SimpleNamespace(FailedSession=video_schema.vr4mice.FailedSession)
+        monkeypatch.setattr(video_schema, "vr4mice", tables)
+        tables.Metadata = _Rows(
+            {
+                **self.KEY,
+                "slit_size": [4.3, 12.0, 8.0],
+                "target_distance": ["3", "3", "3"],  # stored as text
+                "trial_slit_depth": [0.2, 0.2, 0.2],
+            }
+        )
+        tables.GuiParams = _Rows(
+            {**self.KEY, "target_spread_param": [4.0], "target_distance_param": [3]}
+            if gui is None
+            else {**self.KEY, **gui}
+        )
+        # Per step: the target side flips during the ITI step of each trial
+        tables.State = _Rows(
+            {
+                **self.KEY,
+                "occlusion_type": [1.0, 0.0, 1.0],  # trial 2: no slit walls
+                "episode": [1, 1, 1, 2, 2, 2],
+            }
+        )
+        tables.MouseState = _Rows(
+            {
+                **self.KEY,
+                "obj_left": [1, 1, 0, 0, 0, 1],
+                "iti": [0, 0, 1, 0, 0, 1],
+            }
+        )
+        return video_schema.ObjectGeometry._compute(self.KEY)
+
+    def test_row_follows_the_parent_samples(self, video_schema, monkeypatch):
+        row = self._compute(video_schema, monkeypatch)
+        d = row["descriptors"]
+        assert row["dataset"] == "synthetic_session"
+        assert d["trial_step"].tolist() == [0, 1, 2, 0, 1, 2]
+        assert d["j_shaped"].tolist() == [True] * 3 + [False] * 3
+        assert d["target_left"].tolist() == [1, 1, 1, 0, 0, 0]  # ITI steps ignored
+        assert d["aperture"].tolist() == [4.3, 4.3, 4.3, 12.0, 12.0, 12.0]
+        # Head at x = -12 cm, y = 0, facing the screen: the left object
+        # (-12 cm, 60.75 cm) is straight ahead, the right one to the right
+        assert d["left_object_bearing_deg"][0] == pytest.approx(0)
+        assert d["left_object_distance_cm"][0] == pytest.approx(60.75)
+        assert d["right_object_bearing_deg"][0] == pytest.approx(
+            np.rad2deg(np.arctan2(24, 60.75))
+        )
+        # Turned left by 90 deg (sample 3): the left object is now to the right
+        assert d["left_object_bearing_deg"][2] == pytest.approx(90)
+        assert d["left_port_bearing_deg"][0] == pytest.approx(
+            np.rad2deg(np.arctan2(-7, 19.5))
+        )
+        # Slit edges only in the trial with slit walls; no pose, no geometry
+        assert np.isfinite(d["left_edge_distance_cm"][:3]).all()
+        assert np.isnan(d["left_edge_distance_cm"][3:]).all()
+        assert np.isnan(d["right_port_distance_cm"][5])
+        assert all(len(v) == 6 for v in d.values())
+
+    def test_params_record_the_sites_and_their_sources(self, video_schema, monkeypatch):
+        params = self._compute(video_schema, monkeypatch)["params"]
+        assert params["cm_per_unity"] == pytest.approx({"x": 3.0, "z": 6.75})
+        assert params["object_spread_unity"] == 4.0
+        assert params["object_z_unity"] == [3.0]
+        assert params["ports_cm"]["right_port"] == [19.0, 16.6]
+        assert params["trials_with_mixed_target_side"] == []
+        assert set(params["sources"]) == {
+            "pose",
+            "objects",
+            "edges",
+            "ports",
+            "target_left",
+        }
+
+    def test_stale_parent_waits_instead_of_failing(self, video_schema, monkeypatch):
+        # A MouseVisionSamples row from before the change-of-mind samples
+        failures, inserted = [], []
+        monkeypatch.setattr(
+            video_schema.MouseVisionSamples,
+            "fetch1",
+            lambda attribute: {"trial": np.array([1])},
+            raising=False,
+        )
+        monkeypatch.setattr(
+            video_schema,
+            "vr4mice",
+            SimpleNamespace(
+                FailedSession=SimpleNamespace(should_skip=lambda *_: False)
+            ),
+        )
+        monkeypatch.setattr(
+            video_schema, "_record_failure", lambda *entry: failures.append(entry)
+        )
+        table = video_schema.ObjectGeometry()
+        table.insert1 = inserted.append
+
+        video_schema.ObjectGeometry.make(table, self.KEY)
+
+        assert not failures and not inserted
+
+    def test_ports_table_is_a_declared_parent(self, video_schema):
+        # Without it, a session populated before BoxDataFrame would be
+        # recorded as failed and skipped once BoxDataFrame arrives
+        parents = video_schema.ObjectGeometry.definition.split("---")[0]
+        assert "-> base_analysis.BoxDataFrame" in parents
+
+    def test_missing_spread_is_an_error_not_a_guess(self, video_schema, monkeypatch):
+        with pytest.raises(ValueError, match="target_spread_param"):
+            self._compute(video_schema, monkeypatch, gui={"target_spread_param": None})

@@ -192,6 +192,194 @@ class TrialSampleTimes(dj.Computed):
 
 
 @schema
+class ChangeOfMindTrials(dj.Computed):
+    """Interpolated trajectories of the trials InterpolatedTrials leaves out.
+
+    ``InterpolatedTrials`` keeps the J-shaped trials (``analysis.get_jshaped_trials``:
+    duration <= 5 s and tortuosity <= 5). This table holds every other trial
+    of the session, interpolated the same way (``utils.interpolate_trials``,
+    same rows, columns and 100 samples per trial): changes of mind, and also
+    long wandering trials; split them with ``trial_duration`` and
+    ``trial_tortuosity``. Like InterpolatedTrials, trials with a missing value
+    in an interpolated column (e.g. no choice) are left out. Each sample's
+    game time (``step_time``, ``State.step_time`` clock) is stored with it,
+    as ``TrialSampleTimes`` does for InterpolatedTrials. Columns are arrays,
+    one entry per sample, in trial order; empty arrays when every trial is
+    J-shaped. Depends on InterpolatedTrials so that the two tables are always
+    built from the same inputs and together cover the session, and on
+    ``BoxDataFrame``, which the interpolation reads (``distance_to_choice``):
+    a session without it waits instead of failing.
+    """
+
+    definition = """
+    -> InterpolatedTrials
+    -> base_analysis.BoxDataFrame
+    ---
+    trial: <blob>              # trial number per sample
+    trial_step: <blob>         # sample index within its trial (trial_length * n_points)
+    step_time: <blob>          # sample time, game seconds (State.step_time clock)
+    trial_length: <blob>       # trial progression of the sample (trial_step / n_points)
+    aperture: <blob>           # occlusion aperture size
+    trial_duration: <blob>     # trial duration (s)
+    trial_tortuosity: <blob>   # trial tortuosity
+    trial_left_choice: <blob>  # left or right choice for each trial
+    trial_rewarded: <blob>     # whether the trial was rewarded
+    x: <blob>                  # x-coordinate of each sample (cm)
+    y: <blob>                  # y-coordinate of each sample (cm)
+    x_flipped: <blob>          # x * flip_one_side
+    heading_dir: <blob>        # heading direction (deg, spline through the raw degrees)
+    head_angle: <blob>         # head angle
+    velocity: <blob>           # velocity
+    velocity_x: <blob>         # x-velocity
+    velocity_y: <blob>         # y-velocity
+    flip_one_side: <blob>      # 1 for a right choice, -1 for a left choice
+    distance_to_choice: <blob> # distance to the choice point
+    optimal_p: <blob>          # optimal p parameter from LP curve fitting
+    local_tortuosity: <blob>   # local tortuosity of the trajectory
+    head_angle_sin: <blob>     # sin of the head angle
+    head_angle_cos: <blob>     # cos of the head angle
+    heading_dir_sin: <blob>    # sin of the heading direction
+    heading_dir_cos: <blob>    # cos of the heading direction
+    velocity_x_fliped: <blob>  # velocity_x * flip_one_side
+    """
+
+    trial_set = "change_of_mind"
+    # Secondary attributes, in definition order
+    columns = tuple(
+        line.split(":")[0].strip()
+        for line in definition.split("---")[1].strip().splitlines()
+    )
+
+    def make(self, key):
+        """Interpolate the session's non-J-shaped trials and their sample times."""
+        if vr4mice.FailedSession.should_skip(key, self.__class__.__name__, logger):
+            return
+        try:
+            self.insert1(self._compute(key))
+        except Exception as err:
+            vr4mice.FailedSession().add_entry(
+                f"{key['dataset']}", f"{self.__class__.__name__}", str(err)
+            )
+            logger.warning(f"Error {self.__class__.__name__}, key: {key}; {err}")
+
+    @classmethod
+    def _compute(cls, key):
+        """Row of one session."""
+        from vr4mice.analysis.utils import (
+            interpolate_trials,
+            prepare_trials,
+            trial_grid_times,
+        )
+
+        inputs = InterpolatedTrials.load_inputs(key)
+        if inputs is None:
+            raise ValueError("Missing OfflineKinematics")
+        rows, box_df = inputs
+        interpolated = interpolate_trials(rows, box_df, cls.trial_set)
+        grid = trial_grid_times(prepare_trials(rows, box_df, cls.trial_set)[0])
+        if not np.array_equal(
+            interpolated["trial"].to_numpy(dtype=float),
+            grid["trial"].to_numpy(dtype=float),
+        ):
+            raise ValueError(
+                f"{len(grid)} sample times for {len(interpolated)} interpolated samples"
+            )
+        interpolated["step_time"] = grid["step_time"].to_numpy()
+        interpolated["x_flipped"] = interpolated["x"] * interpolated["flip_one_side"]
+        row = dict(key)
+        for name in cls.columns:
+            values = interpolated[name].to_numpy()
+            row[name] = (
+                values.astype(np.int64)
+                if name in ("trial", "trial_step")
+                else values.astype(float)
+            )
+        return row
+
+
+def trial_samples(key):
+    """Samples of every interpolated trial of one session, in trial order.
+
+    J-shaped trials from ``InterpolatedTrials`` (times from
+    ``TrialSampleTimes``) and the others from ``ChangeOfMindTrials``. The
+    stored heading is splined through the raw degrees, wrong in trials
+    crossing +-180: ``heading_dir`` is re-interpolated on the circle from the
+    same rows (``utils.circular_trial_values``) and the stored one is kept as
+    ``stored_heading_dir``.
+
+    Returns:
+        DataFrame with ``trial``, ``trial_step``, ``step_time``, ``x``, ``y``
+        (cm), ``heading_dir``, ``stored_heading_dir`` (deg) and ``j_shaped``.
+
+    Raises:
+        ValueError: The tables and the current inputs give different samples
+            (repopulate them), or OfflineKinematics is missing.
+    """
+    from vr4mice.analysis.utils import circular_trial_values, prepare_trials
+
+    def as_array(values, dtype=float):
+        # InterpolatedTrials stores DataFrame.to_dict() columns: {row: value}
+        return pd.Series(values, dtype=dtype).to_numpy()
+
+    trial, x, y, stored = (
+        as_array(v)
+        for v in (InterpolatedTrials & key).fetch1("trial", "x", "y", "heading_dir")
+    )
+    times = (TrialSampleTimes & key).fetch1("trial", "trial_step", "step_time")
+    if not np.array_equal(trial, as_array(times[0])):
+        raise ValueError(
+            "InterpolatedTrials and TrialSampleTimes samples differ: "
+            "repopulate TrialSampleTimes"
+        )
+    j_shaped = pd.DataFrame(
+        {
+            "trial": trial,
+            "trial_step": as_array(times[1]),
+            "step_time": as_array(times[2]),
+            "x": x,
+            "y": y,
+            "stored_heading_dir": stored,
+        }
+    )
+    other = pd.DataFrame(
+        {
+            name: as_array(values)
+            for name, values in zip(
+                ("trial", "trial_step", "step_time", "x", "y", "stored_heading_dir"),
+                (ChangeOfMindTrials & key).fetch1(
+                    "trial", "trial_step", "step_time", "x", "y", "heading_dir"
+                ),
+            )
+        }
+    )
+    loaded = InterpolatedTrials.load_inputs(key)
+    if loaded is None:
+        raise ValueError("Missing OfflineKinematics")
+    for frame, trial_set, table in (
+        (j_shaped, "j_shaped", "InterpolatedTrials"),
+        (other, "change_of_mind", "ChangeOfMindTrials"),
+    ):
+        circular = circular_trial_values(
+            prepare_trials(*loaded, trial_set)[0], "heading_dir"
+        )
+        if not np.array_equal(
+            circular["trial"].to_numpy(dtype=float), frame["trial"].to_numpy()
+        ):
+            raise ValueError(
+                f"{len(circular)} circular heading samples do not match the "
+                f"{len(frame)} stored in {table}: repopulate {table}"
+            )
+        frame["heading_dir"] = circular["heading_dir"].to_numpy(dtype=float)
+        frame["j_shaped"] = trial_set == "j_shaped"
+    samples = pd.concat([j_shaped, other], ignore_index=True)
+    samples = samples.sort_values(["trial", "trial_step"], kind="mergesort")
+    samples = samples.reset_index(drop=True)
+    samples[["trial", "trial_step"]] = samples[["trial", "trial_step"]].astype(np.int64)
+    columns = ["trial", "trial_step", "step_time", "x", "y"]
+    return samples[columns + ["heading_dir", "stored_heading_dir", "j_shaped"]]
+
+
+@schema
 class MeanXYTrajectory(dj.Computed):
     """
     MeanXYTrajectory definition table:
