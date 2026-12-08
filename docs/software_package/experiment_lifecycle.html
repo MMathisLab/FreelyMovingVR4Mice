@@ -1,0 +1,717 @@
+
+
+<!DOCTYPE html>
+
+
+<html lang="en" data-content_root="" >
+
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="generator" content="Docutils 0.18.1: http://docutils.sourceforge.net/" />
+
+    <title>What happens when you run a session &#8212; FreelyMovingVR4Mice</title>
+  
+  
+  
+  <script data-cfasync="false">
+    document.documentElement.dataset.mode = localStorage.getItem("mode") || "";
+    document.documentElement.dataset.theme = localStorage.getItem("theme") || "";
+  </script>
+  
+  <!-- Loaded before other Sphinx assets -->
+  <link href="../../_static/styles/theme.css?digest=dfe6caa3a7d634c4db9b" rel="stylesheet" />
+<link href="../../_static/styles/bootstrap.css?digest=dfe6caa3a7d634c4db9b" rel="stylesheet" />
+<link href="../../_static/styles/pydata-sphinx-theme.css?digest=dfe6caa3a7d634c4db9b" rel="stylesheet" />
+
+  
+  <link href="../../_static/vendor/fontawesome/6.5.2/css/all.min.css?digest=dfe6caa3a7d634c4db9b" rel="stylesheet" />
+  <link rel="preload" as="font" type="font/woff2" crossorigin href="../../_static/vendor/fontawesome/6.5.2/webfonts/fa-solid-900.woff2" />
+<link rel="preload" as="font" type="font/woff2" crossorigin href="../../_static/vendor/fontawesome/6.5.2/webfonts/fa-brands-400.woff2" />
+<link rel="preload" as="font" type="font/woff2" crossorigin href="../../_static/vendor/fontawesome/6.5.2/webfonts/fa-regular-400.woff2" />
+
+    <link rel="stylesheet" type="text/css" href="../../_static/pygments.css" />
+    <link rel="stylesheet" href="../../_static/styles/sphinx-book-theme.css?digest=14f4ca6b54d191a8c7657f6c759bf11a5fb86285" type="text/css" />
+    <link rel="stylesheet" type="text/css" href="../../_static/togglebutton.css" />
+    <link rel="stylesheet" type="text/css" href="../../_static/copybutton.css" />
+    <link rel="stylesheet" type="text/css" href="../../_static/mystnb.4510f1fc1dee50b3e5859aac5469c37c29e427902b24a333a5f9fcb2f0b3ac41.css" />
+    <link rel="stylesheet" type="text/css" href="../../_static/sphinx-thebe.css" />
+    <link rel="stylesheet" type="text/css" href="../../_static/custom.css" />
+    <link rel="stylesheet" type="text/css" href="../../_static/design-style.4045f2051d55cab465a707391d5b2007.min.css" />
+  
+  <!-- Pre-loaded scripts that we'll load fully later -->
+  <link rel="preload" as="script" href="../../_static/scripts/bootstrap.js?digest=dfe6caa3a7d634c4db9b" />
+<link rel="preload" as="script" href="../../_static/scripts/pydata-sphinx-theme.js?digest=dfe6caa3a7d634c4db9b" />
+  <script src="../../_static/vendor/fontawesome/6.5.2/js/all.min.js?digest=dfe6caa3a7d634c4db9b"></script>
+
+    <script data-url_root="../../" id="documentation_options" src="../../_static/documentation_options.js"></script>
+    <script src="../../_static/jquery.js"></script>
+    <script src="../../_static/underscore.js"></script>
+    <script src="../../_static/_sphinx_javascript_frameworks_compat.js"></script>
+    <script src="../../_static/doctools.js"></script>
+    <script src="../../_static/clipboard.min.js"></script>
+    <script src="../../_static/copybutton.js"></script>
+    <script src="../../_static/scripts/sphinx-book-theme.js?digest=5a5c038af52cf7bc1a1ec88eea08e6366ee68824"></script>
+    <script>let toggleHintShow = 'Click to show';</script>
+    <script>let toggleHintHide = 'Click to hide';</script>
+    <script>let toggleOpenOnPrint = 'true';</script>
+    <script src="../../_static/togglebutton.js"></script>
+    <script src="../../_static/custom-header-icons.js"></script>
+    <script>var togglebuttonSelector = '.toggle, .admonition.dropdown';</script>
+    <script src="../../_static/design-tabs.js"></script>
+    <script>const THEBE_JS_URL = "https://unpkg.com/thebe@0.8.2/lib/index.js"
+const thebe_selector = ".thebe,.cell"
+const thebe_selector_input = "pre"
+const thebe_selector_output = ".output, .cell_output"
+</script>
+    <script async="async" src="../../_static/sphinx-thebe.js"></script>
+    <script>DOCUMENTATION_OPTIONS.pagename = 'docs/software_package/experiment_lifecycle';</script>
+    <link rel="shortcut icon" href="../../_static/logo.png"/>
+    <link rel="index" title="Index" href="../../genindex.html" />
+    <link rel="search" title="Search" href="../../search.html" />
+    <link rel="next" title="Active Sensing Task" href="active_sensing_task.html" />
+    <link rel="prev" title="Mouse task" href="../software/mouse_task_test.html" />
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <meta name="docsearch:language" content="en"/>
+  </head>
+  
+  
+  <body data-bs-spy="scroll" data-bs-target=".bd-toc-nav" data-offset="180" data-bs-root-margin="0px 0px -60%" data-default-mode="">
+
+  
+  
+  <div id="pst-skip-link" class="skip-link d-print-none"><a href="#main-content">Skip to main content</a></div>
+  
+  <div id="pst-scroll-pixel-helper"></div>
+  
+  <button type="button" class="btn rounded-pill" id="pst-back-to-top">
+    <i class="fa-solid fa-arrow-up"></i>Back to top</button>
+
+  
+  <input type="checkbox"
+          class="sidebar-toggle"
+          id="pst-primary-sidebar-checkbox"/>
+  <label class="overlay overlay-primary" for="pst-primary-sidebar-checkbox"></label>
+  
+  <input type="checkbox"
+          class="sidebar-toggle"
+          id="pst-secondary-sidebar-checkbox"/>
+  <label class="overlay overlay-secondary" for="pst-secondary-sidebar-checkbox"></label>
+  
+  <div class="search-button__wrapper">
+    <div class="search-button__overlay"></div>
+    <div class="search-button__search-container">
+<form class="bd-search d-flex align-items-center"
+      action="../../search.html"
+      method="get">
+  <i class="fa-solid fa-magnifying-glass"></i>
+  <input type="search"
+         class="form-control"
+         name="q"
+         id="search-input"
+         placeholder="Search..."
+         aria-label="Search..."
+         autocomplete="off"
+         autocorrect="off"
+         autocapitalize="off"
+         spellcheck="false"/>
+  <span class="search-button__kbd-shortcut"><kbd class="kbd-shortcut__modifier">Ctrl</kbd>+<kbd>K</kbd></span>
+</form></div>
+  </div>
+
+  <div class="pst-async-banner-revealer d-none">
+  <aside id="bd-header-version-warning" class="d-none d-print-none" aria-label="Version warning"></aside>
+</div>
+
+  
+    <header class="bd-header navbar navbar-expand-lg bd-navbar d-print-none">
+    </header>
+  
+
+  <div class="bd-container">
+    <div class="bd-container__inner bd-page-width">
+      
+      
+      
+      <div class="bd-sidebar-primary bd-sidebar">
+        
+
+  
+  <div class="sidebar-header-items sidebar-primary__section">
+    
+    
+    
+    
+  </div>
+  
+    <div class="sidebar-primary-items__start sidebar-primary__section">
+        <div class="sidebar-primary-item">
+
+  
+    
+  
+
+<a class="navbar-brand logo" href="../vr4mice_overview.html">
+  
+  
+  
+  
+  
+    
+    
+      
+    
+    
+    <img src="../../_static/logo.png" class="logo__image only-light" alt="FreelyMovingVR4Mice - Home"/>
+    <script>document.write(`<img src="../../_static/logo.png" class="logo__image only-dark" alt="FreelyMovingVR4Mice - Home"/>`);</script>
+  
+  
+</a></div>
+        <div class="sidebar-primary-item"><ul class="navbar-icon-links"
+    aria-label="Icon Links">
+        <li class="nav-item">
+          
+          
+          
+          
+          
+          
+          
+          
+          <a href="https://github.com/MMathisLab/FreelyMovingVR4Mice" title="GitHub" class="nav-link pst-navbar-icon" rel="noopener" target="_blank" data-bs-toggle="tooltip" data-bs-placement="bottom"><i class="fa-brands fa-github fa-lg" aria-hidden="true"></i>
+            <span class="sr-only">GitHub</span></a>
+        </li>
+        <li class="nav-item">
+          
+          
+          
+          
+          
+          
+          
+          
+          <a href="https://www.cell.com/current-biology/fulltext/S0960-9822(26)00722-0?" title="Paper" class="nav-link pst-navbar-icon" rel="noopener" target="_blank" data-bs-toggle="tooltip" data-bs-placement="bottom"><i class="fa-solid fa-file-lines fa-lg" aria-hidden="true"></i>
+            <span class="sr-only">Paper</span></a>
+        </li>
+</ul></div>
+        <div class="sidebar-primary-item"><nav class="bd-links" id="bd-docs-nav" aria-label="Main">
+    <div class="bd-toc-item navbar-nav active">
+        <p aria-level="2" class="caption" role="heading"><span class="caption-text">Developer's Guide</span></p>
+<ul class="nav bd-sidenav">
+<li class="toctree-l1"><a class="reference internal" href="../developer_guide.html">Developer Guide for VR4Mice 🎉</a></li>
+</ul>
+<p aria-level="2" class="caption" role="heading"><span class="caption-text">Publication</span></p>
+<ul class="nav bd-sidenav">
+<li class="toctree-l1 has-children"><a class="reference internal" href="../paper.html">Benquet, Sainsbury <em>et al.</em></a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
+<li class="toctree-l2"><a class="reference internal" href="../../dj_pipeline/notebooks/Paper_figures/Figure_1.html">Figure 1</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../dj_pipeline/notebooks/Paper_figures/Figure_2.html">Figure 2</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../dj_pipeline/notebooks/Paper_figures/Figure_3.html">Figure 3</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../dj_pipeline/notebooks/Paper_figures/Figure_4.html">Figure 4</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../dj_pipeline/notebooks/Paper_figures/Figure_5a_kinematics.html">[Trajectory Analysis] Figure 5</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../dj_pipeline/notebooks/Paper_figures/Figure_5b_decision.html">[Decision Variable Prediction] Figure 5</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../dj_pipeline/notebooks/Paper_figures/Supp_Figure_control.html">Black target control</a></li>
+</ul>
+</details></li>
+<li class="toctree-l1"><a class="reference internal" href="../software/quickstart_local_dump.html">Deploy the DataJoint database locally</a></li>
+</ul>
+<p aria-level="2" class="caption" role="heading"><span class="caption-text">Hardware - Building the rig</span></p>
+<ul class="nav bd-sidenav">
+<li class="toctree-l1"><a class="reference internal" href="../hardware/parts_list.html">Parts list</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../hardware/building_the_box.html">Build the box</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../hardware/building_the_cage.html">Build the cage &amp; mount monitors and cameras</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../hardware/monitor_luminance_measurement.html">Measure Monitor Luminance</a></li>
+</ul>
+<p aria-level="2" class="caption" role="heading"><span class="caption-text">Hardware - Teensy Setup</span></p>
+<ul class="nav bd-sidenav">
+<li class="toctree-l1"><a class="reference internal" href="../hardware/water_teensy.html">Water delivery &amp; Lick ports Teensy</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../hardware/photodiode_teensy.html">Photodiode Teensy</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../hardware/teensy_config.html">Configuring the teensy board and uploading the code</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../hardware/writing_a_teensy_sketch.html">Write a Teensy sketch</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../hardware/water_valve_calibration.html">Calibrate the water valve</a></li>
+</ul>
+<p aria-level="2" class="caption" role="heading"><span class="caption-text">Software Installation - vr4mice &amp; Config File Setup</span></p>
+<ul class="nav bd-sidenav">
+<li class="toctree-l1"><a class="reference internal" href="../software_installation/installation.html">Installation</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../software_installation/config_file_setup.html">Configuration files</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../software_installation/run_a_session.html">Run a session</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../software_installation/create_desktop_icon.html">Create a desktop icon to launch Teensy experiments</a></li>
+</ul>
+<p aria-level="2" class="caption" role="heading"><span class="caption-text">Software - Unity Games</span></p>
+<ul class="nav bd-sidenav">
+<li class="toctree-l1"><a class="reference internal" href="../software_unity_games/ar_game.html">Install the <code class="docutils literal notranslate"><span class="pre">AugmentedReality</span></code> game</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../software_unity_games/update_unity_game.html">Update the <code class="docutils literal notranslate"><span class="pre">AugmentedReality</span></code> game</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../software_unity_games/build_unity_game.html">Rebuild a Unity game</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../software_unity_games/add_new_objects.html">Add new target objects</a></li>
+</ul>
+<p aria-level="2" class="caption" role="heading"><span class="caption-text">Software - VR4Mice DataJoint</span></p>
+<ul class="nav bd-sidenav">
+<li class="toctree-l1"><a class="reference internal" href="../software/install_dj_pipeline.html">Setup &amp; Usage</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../software/datajoint.html">Architecture &amp; Tables</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../software/data_import_export.html">Data Import/Export</a></li>
+</ul>
+<p aria-level="2" class="caption" role="heading"><span class="caption-text">Software - Tests</span></p>
+<ul class="nav bd-sidenav">
+<li class="toctree-l1"><a class="reference internal" href="../software/mouse_task_test.html">Mouse task</a></li>
+</ul>
+<p aria-level="2" class="caption" role="heading"><span class="caption-text">Dev - Software package Documentation</span></p>
+<ul class="current nav bd-sidenav">
+<li class="toctree-l1 current active"><a class="current reference internal" href="#">What happens when you run a session</a></li>
+<li class="toctree-l1"><a class="reference internal" href="active_sensing_task.html">Active Sensing Task</a></li>
+<li class="toctree-l1"><a class="reference internal" href="dlc_processor.html">DLC processor file</a></li>
+</ul>
+<p aria-level="2" class="caption" role="heading"><span class="caption-text">Experiments - Training protocol and parameters</span></p>
+<ul class="nav bd-sidenav">
+<li class="toctree-l1"><a class="reference internal" href="../training_protocols/training_protocol.html">Mouse training</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../training_protocols/task_objects.html">Task objects</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../training_protocols/contrast_discrimination_training_parameters.html">Contrast discrimination game parameters</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../training_protocols/shape_discrimination_training_parameters.html">Shape discrimination game parameters</a></li>
+</ul>
+
+    </div>
+</nav></div>
+    </div>
+  
+  
+  <div class="sidebar-primary-items__end sidebar-primary__section">
+  </div>
+  
+  <div id="rtd-footer-container"></div>
+
+
+      </div>
+      
+      <main id="main-content" class="bd-main" role="main">
+        
+        
+
+<div class="sbt-scroll-pixel-helper"></div>
+
+          <div class="bd-content">
+            <div class="bd-article-container">
+              
+              <div class="bd-header-article d-print-none">
+<div class="header-article-items header-article__inner">
+  
+    <div class="header-article-items__start">
+      
+        <div class="header-article-item"><label class="sidebar-toggle primary-toggle btn btn-sm" for="__primary" title="Toggle primary sidebar" data-bs-placement="bottom" data-bs-toggle="tooltip">
+  <span class="fa-solid fa-bars"></span>
+</label></div>
+      
+    </div>
+  
+  
+    <div class="header-article-items__end">
+      
+        <div class="header-article-item">
+
+<div class="article-header-buttons">
+
+
+
+
+
+<div class="dropdown dropdown-download-buttons">
+  <button class="btn dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Download this page">
+    <i class="fas fa-download"></i>
+  </button>
+  <ul class="dropdown-menu">
+      
+      
+      
+      <li><a href="../../_sources/docs/software_package/experiment_lifecycle.md" target="_blank"
+   class="btn btn-sm btn-download-source-button dropdown-item"
+   title="Download source file"
+   data-bs-placement="left" data-bs-toggle="tooltip"
+>
+  
+
+<span class="btn__icon-container">
+  <i class="fas fa-file"></i>
+  </span>
+<span class="btn__text-container">.md</span>
+</a>
+</li>
+      
+      
+      
+      
+      <li>
+<button onclick="window.print()"
+  class="btn btn-sm btn-download-pdf-button dropdown-item"
+  title="Print to PDF"
+  data-bs-placement="left" data-bs-toggle="tooltip"
+>
+  
+
+<span class="btn__icon-container">
+  <i class="fas fa-file-pdf"></i>
+  </span>
+<span class="btn__text-container">.pdf</span>
+</button>
+</li>
+      
+  </ul>
+</div>
+
+
+
+
+<button onclick="toggleFullScreen()"
+  class="btn btn-sm btn-fullscreen-button"
+  title="Fullscreen mode"
+  data-bs-placement="bottom" data-bs-toggle="tooltip"
+>
+  
+
+<span class="btn__icon-container">
+  <i class="fas fa-expand"></i>
+  </span>
+
+</button>
+
+
+
+<script>
+document.write(`
+  <button class="btn btn-sm nav-link pst-navbar-icon theme-switch-button" title="light/dark" aria-label="light/dark" data-bs-placement="bottom" data-bs-toggle="tooltip">
+    <i class="theme-switch fa-solid fa-sun fa-lg" data-mode="light"></i>
+    <i class="theme-switch fa-solid fa-moon fa-lg" data-mode="dark"></i>
+    <i class="theme-switch fa-solid fa-circle-half-stroke fa-lg" data-mode="auto"></i>
+  </button>
+`);
+</script>
+
+
+<script>
+document.write(`
+  <button class="btn btn-sm pst-navbar-icon search-button search-button__button" title="Search" aria-label="Search" data-bs-placement="bottom" data-bs-toggle="tooltip">
+    <i class="fa-solid fa-magnifying-glass fa-lg"></i>
+  </button>
+`);
+</script>
+<label class="sidebar-toggle secondary-toggle btn btn-sm" for="__secondary"title="Toggle secondary sidebar" data-bs-placement="bottom" data-bs-toggle="tooltip">
+    <span class="fa-solid fa-list"></span>
+</label>
+</div></div>
+      
+    </div>
+  
+</div>
+</div>
+              
+              
+
+<div id="jb-print-docs-body" class="onlyprint">
+    <h1>What happens when you run a session</h1>
+    <!-- Table of contents -->
+    <div id="print-main-content">
+        <div id="jb-print-toc">
+            
+            <div>
+                <h2> Contents </h2>
+            </div>
+            <nav aria-label="Page">
+                <ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#the-two-processes-and-what-each-one-owns">The two processes, and what each one owns</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#startup">Startup</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#during-the-run">During the run</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#stopping">Stopping</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#saving-the-data">Saving the data</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#failure-handling">Failure handling</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#where-to-look-for-what">Where to look for what</a></li>
+</ul>
+            </nav>
+        </div>
+    </div>
+</div>
+
+              
+                
+<div id="searchbox"></div>
+                <article class="bd-article">
+                  
+  <section class="tex2jax_ignore mathjax_ignore" id="what-happens-when-you-run-a-session">
+<h1>What happens when you run a session<a class="headerlink" href="#what-happens-when-you-run-a-session" title="Permalink to this heading">#</a></h1>
+<p>This page is the developer-facing counterpart to the <a class="reference internal" href="../software_installation/run_a_session.html"><span class="doc std std-doc">step-by-step session guide</span></a>.
+It walks through what actually happens in the code across a session, from opening the two GUIs to the data landing on disk.</p>
+<section id="the-two-processes-and-what-each-one-owns">
+<h2>The two processes, and what each one owns<a class="headerlink" href="#the-two-processes-and-what-each-one-owns" title="Permalink to this heading">#</a></h2>
+<p>A session always involves two independent processes that never share memory — only a live socket connects them:</p>
+<div class="pst-scrollable-table-container"><table class="table">
+<thead>
+<tr class="row-odd"><th class="head"><p></p></th>
+<th class="head"><p><strong>vr4mice</strong> (<code class="docutils literal notranslate"><span class="pre">teensyexp/teensy_experiment.py</span></code>)</p></th>
+<th class="head"><p><strong>DeepLabCut-live-GUI</strong> (external repo)</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>Owns</p></td>
+<td><p>The Teensy (water/reward, trial logic), the Unity game, trial/session bookkeeping</p></td>
+<td><p>The camera, DLC pose inference, the photodiode Teensy</p></td>
+</tr>
+<tr class="row-odd"><td><p>Talks to</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">DLCClient</span></code> — reads position data</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">MyProcessor_socket</span></code>/<code class="docutils literal notranslate"><span class="pre">dlc_inference_w_pd(_sync)</span></code> — a <code class="docutils literal notranslate"><span class="pre">Listener</span></code> that streams position data</p></td>
+</tr>
+<tr class="row-even"><td><p>Saves</p></td>
+<td><p>Trial/Teensy/Unity data, via the <strong>“Save Task Data”</strong> button</p></td>
+<td><p>PROC/HDF5/timestamp/video files, via its own <strong>“Stop”/”Save Video”</strong> buttons</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>The socket (<code class="docutils literal notranslate"><span class="pre">(&quot;localhost&quot;,</span> <span class="pre">6000)</span></code>, <code class="docutils literal notranslate"><span class="pre">multiprocessing.connection</span></code>) only carries <strong>live pose/kinematics data one way</strong>, DLCLiveGUI → vr4mice,
+for driving the Unity game in real time. It is not used for control messages, and it is not the authoritative record of anything —
+see <span class="xref myst">Saving the data</span> below for why.</p>
+</section>
+<section id="startup">
+<h2>Startup<a class="headerlink" href="#startup" title="Permalink to this heading">#</a></h2>
+<ol class="arabic simple">
+<li><p><strong>vr4mice</strong>: <code class="docutils literal notranslate"><span class="pre">Connect</span></code> opens <code class="docutils literal notranslate"><span class="pre">Teensy(...)</span></code> (<a class="reference download internal" download="" href="../../_downloads/d125b0f2d7a702d0ae8600971a5c6282/teensy.py"><span class="xref download myst">teensy.py</span></a>), which starts a background thread polling the serial
+port for reward/lick inputs. <code class="docutils literal notranslate"><span class="pre">Ready</span></code> constructs the task (e.g. <code class="docutils literal notranslate"><span class="pre">ActiveSensingTask</span></code>, <a class="reference download internal" download="" href="../../_downloads/a8df4ecfd52b214d18b82c143f4ea226/task_active_sensing.py"><span class="xref download myst">task_active_sensing.py</span></a>),
+which in turn constructs <code class="docutils literal notranslate"><span class="pre">DLCClient</span></code> (<a class="reference download internal" download="" href="../../_downloads/e46ef9aecc9119d01f223e1e7d7c116c/dlc_deque_socket.py"><span class="xref download myst">dlc_deque_socket.py</span></a>) — this immediately tries to
+connect to <code class="docutils literal notranslate"><span class="pre">(&quot;localhost&quot;,</span> <span class="pre">6000)</span></code> on a background thread, and opens the Unity build via <code class="docutils literal notranslate"><span class="pre">UnityEnvironment</span></code>.</p></li>
+<li><p><strong>DLCLiveGUI</strong>: <code class="docutils literal notranslate"><span class="pre">Init</span> <span class="pre">Cam</span></code> → <code class="docutils literal notranslate"><span class="pre">Set</span> <span class="pre">Proc</span></code> (loads e.g. <code class="docutils literal notranslate"><span class="pre">dlc_inference_w_pd_sync</span></code>, which opens the <code class="docutils literal notranslate"><span class="pre">Listener</span></code> on port 6000 and, if
+<code class="docutils literal notranslate"><span class="pre">use_teensy=1</span></code>, its own <code class="docutils literal notranslate"><span class="pre">TeensyLatency</span></code>/<code class="docutils literal notranslate"><span class="pre">TeensyLatencySync</span></code> serial connection to the photodiode Teensy) → <code class="docutils literal notranslate"><span class="pre">Init</span> <span class="pre">DLC</span></code>.</p></li>
+<li><p>There’s no explicit handshake beyond the <code class="docutils literal notranslate"><span class="pre">multiprocessing.connection</span></code> auth key. In the current implementation,
+the task-side <code class="docutils literal notranslate"><span class="pre">DLCClient</span></code> attempts its socket connect once on a background thread during task init; if the
+listener is not available yet, that connect attempt fails and the task must be re-initialized to reconnect.</p></li>
+</ol>
+</section>
+<section id="during-the-run">
+<h2>During the run<a class="headerlink" href="#during-the-run" title="Permalink to this heading">#</a></h2>
+<p>Every game frame, <code class="docutils literal notranslate"><span class="pre">UnityTask.loop()</span></code> (<a class="reference download internal" download="" href="../../_downloads/28f05addb49c2f3eee80fd1a39907f56/unity_task.py"><span class="xref download myst">unity_task.py</span></a>):</p>
+<ol class="arabic simple">
+<li><p>Steps the Unity environment and reads back observations/reward.</p></li>
+<li><p>Calls <code class="docutils literal notranslate"><span class="pre">ActiveSensingTask._get_dlc_on_frame()</span></code>, which does <code class="docutils literal notranslate"><span class="pre">self.dlcClient.read()</span></code> to get the latest position/heading from the DLC
+processor (used as an input to the agent/game logic). Note <code class="docutils literal notranslate"><span class="pre">DLCClient.read()</span></code> clears its buffer on every call — it’s a live sample,
+not an accumulating log.</p></li>
+<li><p>On a trial boundary (<code class="docutils literal notranslate"><span class="pre">self.terminal</span></code>), increments <code class="docutils literal notranslate"><span class="pre">self.episode</span></code>; once <code class="docutils literal notranslate"><span class="pre">self.episode</span></code> exceeds the current epoch’s trial count
+(<code class="docutils literal notranslate"><span class="pre">epochs</span></code> config, default <code class="docutils literal notranslate"><span class="pre">[250]</span></code> — see <a class="reference download internal" download="" href="../../_downloads/2cbfe8f1d30ba51f445a9b4518933210/common.yaml"><span class="xref download myst">common.yaml</span></a>), advances to the next epoch, or ends the
+task if there isn’t one.</p></li>
+</ol>
+<p>Meanwhile, on every camera frame, the DLC processor’s <code class="docutils literal notranslate"><span class="pre">process()</span></code> computes position/heading/TTL-signal, buffers it in its own deques
+(<code class="docutils literal notranslate"><span class="pre">self.center_x</span></code>, <code class="docutils literal notranslate"><span class="pre">self.time_stamp</span></code>, …), and streams it to whichever client is connected — tolerating a client that isn’t there yet
+or has disconnected (see <span class="xref myst">Failure handling</span>).</p>
+</section>
+<section id="stopping">
+<h2>Stopping<a class="headerlink" href="#stopping" title="Permalink to this heading">#</a></h2>
+<p>There are two independent stop actions, and reaching one does <strong>not</strong> trigger the other:</p>
+<ul class="simple">
+<li><p><strong>The task stops</strong> (250-trial cap reached, or the experimenter hits vr4mice’s “Stop”): <code class="docutils literal notranslate"><span class="pre">run_task_on_thread</span></code> exits its loop and calls
+<code class="docutils literal notranslate"><span class="pre">task.stop()</span></code> (<a class="reference download internal" download="" href="../../_downloads/eb60ab4028af58146782edd803d0af82/teensy_experiment.py"><span class="xref download myst">teensy_experiment.py</span></a>), which for <code class="docutils literal notranslate"><span class="pre">ActiveSensingTask</span></code> closes the Teensy serial
+connection, the Unity env, and the <code class="docutils literal notranslate"><span class="pre">DLCClient</span></code> socket/thread.</p></li>
+<li><p><strong>The DLC processor stops</strong>: only when the experimenter hits DLCLiveGUI’s own “Stop”/”Save Video” — this closes the photodiode
+Teensy and flushes the processor’s buffered data to disk. It is not aware of, and does not react to, the vr4mice task stopping.</p></li>
+</ul>
+<p>This is why the <span class="xref myst">session guide</span> has you stop/save on <strong>both</strong> GUIs, in a specific
+order — they are not automatically linked.</p>
+</section>
+<section id="saving-the-data">
+<h2>Saving the data<a class="headerlink" href="#saving-the-data" title="Permalink to this heading">#</a></h2>
+<p>Two entirely separate save paths, triggered by two separate manual actions:</p>
+<ul class="simple">
+<li><p><strong>vr4mice</strong>: “Save Task Data” → <code class="docutils literal notranslate"><span class="pre">save_data()</span></code> → <code class="docutils literal notranslate"><span class="pre">task.get_data()</span></code> (trial params, Teensy inputs/outputs, Unity states) →
+pickled to <code class="docutils literal notranslate"><span class="pre">&lt;save</span> <span class="pre">dir&gt;/&lt;subject&gt;_&lt;date&gt;_&lt;attempt&gt;.pickle</span></code>.</p></li>
+<li><p><strong>DLCLiveGUI</strong>: “Stop” + “Save Video” → <code class="docutils literal notranslate"><span class="pre">on_recording_stopped()</span></code> hook on the processor → <code class="docutils literal notranslate"><span class="pre">save()</span></code> (PROC pickle),
+<code class="docutils literal notranslate"><span class="pre">save_legacy_dlc_h5()</span></code> (<code class="docutils literal notranslate"><span class="pre">.h5</span></code>), <code class="docutils literal notranslate"><span class="pre">save_legacy_timestamp_npy()</span></code> (<code class="docutils literal notranslate"><span class="pre">_TS.npy</span></code>), plus the GUI’s own <code class="docutils literal notranslate"><span class="pre">.avi</span></code> video save.</p></li>
+</ul>
+<p>Neither side has incremental/periodic autosave — both buffer an entire session in RAM and flush once, on that manual trigger. A crash
+or force-quit before that trigger loses whatever hasn’t been flushed yet on that side.</p>
+<p>vr4mice does warn about unsaved data at two points: clicking <strong>“Ready”</strong> to initialize a new task (which replaces <code class="docutils literal notranslate"><span class="pre">self.task</span></code>, making
+the previous task’s in-memory data unreachable) shows a one-time, dismissible reminder if the current task hasn’t been saved yet; and
+closing the window (via the “Close” button or the window’s <code class="docutils literal notranslate"><span class="pre">[X]</span></code>) shows a blocking “did you save?” confirmation if <code class="docutils literal notranslate"><span class="pre">saved_ok</span></code> is still
+<code class="docutils literal notranslate"><span class="pre">False</span></code>. Ctrl+C in the terminal is handled separately: it shows a warning dialog telling the experimenter to use the GUI buttons, and
+keeps the GUI running. Neither unsaved-data warning is a hard requirement — you can proceed either way — they’re just there so an
+unsaved session isn’t discarded purely by accident.</p>
+</section>
+<section id="failure-handling">
+<h2>Failure handling<a class="headerlink" href="#failure-handling" title="Permalink to this heading">#</a></h2>
+<p>A few things worth knowing about how this stack behaves under partial failure:</p>
+<ul class="simple">
+<li><p><strong>Closing a serial port while a background reader thread is blocked on it</strong> is a known hazard on Windows/pyserial (a blocked
+<code class="docutils literal notranslate"><span class="pre">readline()</span></code> racing a <code class="docutils literal notranslate"><span class="pre">close()</span></code> from another thread raises <code class="docutils literal notranslate"><span class="pre">TypeError:</span> <span class="pre">byref()</span> <span class="pre">argument</span> <span class="pre">must</span> <span class="pre">be</span> <span class="pre">a</span> <span class="pre">ctypes</span> <span class="pre">instance,</span> <span class="pre">not</span> <span class="pre">'NoneType'</span></code>).
+Both <code class="docutils literal notranslate"><span class="pre">TeensyLatency.close_serial()</span></code> and <code class="docutils literal notranslate"><span class="pre">Teensy.close()</span></code> avoid this by using a read timeout and joining the reader thread before
+closing the port.</p></li>
+<li><p><strong><code class="docutils literal notranslate"><span class="pre">DLCClient</span></code>/socket disconnects are expected and handled on the processor side</strong> — <code class="docutils literal notranslate"><span class="pre">MyProcessor_socket.process()</span></code> catches send
+failures and just resets <code class="docutils literal notranslate"><span class="pre">self.conn</span></code>; it re-<code class="docutils literal notranslate"><span class="pre">accept()</span></code>s a fresh client on the next frame. <code class="docutils literal notranslate"><span class="pre">ActiveSensingTask.stop()</span></code> closes its
+<code class="docutils literal notranslate"><span class="pre">dlcClient</span></code> (and joins its reader thread) so the socket/thread don’t linger past the task’s lifetime; this is safe precisely because
+the processor side already tolerates a client disconnecting at any time.</p></li>
+<li><p><strong>Task-side DLC socket teardown is race-safe around startup</strong> — <code class="docutils literal notranslate"><span class="pre">DLCClient.read_on_thread()</span></code> now owns the connection lifecycle and
+closes the local connection in a <code class="docutils literal notranslate"><span class="pre">finally</span></code> block. This prevents leaking a socket/FD if <code class="docutils literal notranslate"><span class="pre">close()</span></code> is called while the background
+thread is still establishing the connection.</p></li>
+<li><p><strong>Neither side’s save is atomic</strong> — both write pickle/HDF5/npy files directly to their final path. A crash or disk-full condition
+mid-write can leave a truncated file at that path, including overwriting a previously-good one if re-saving to the same filename.</p></li>
+<li><p><strong><code class="docutils literal notranslate"><span class="pre">save_legacy_timestamp_npy()</span></code></strong> (DLC processor side) depends on timestamp JSON files written by DLCLiveGUI’s video recorder, a
+separate component. If ever called before that recorder has finished flushing, it degrades gracefully — logs a warning and returns
+<code class="docutils literal notranslate"><span class="pre">0</span></code> — rather than raising, so it’s safe to call speculatively, just possibly a no-op in that case.</p></li>
+</ul>
+</section>
+<section id="where-to-look-for-what">
+<h2>Where to look for what<a class="headerlink" href="#where-to-look-for-what" title="Permalink to this heading">#</a></h2>
+<div class="pst-scrollable-table-container"><table class="table">
+<thead>
+<tr class="row-odd"><th class="head"><p>Concern</p></th>
+<th class="head"><p>File</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>GUI shell, session start/stop/save wiring</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">teensyexp/teensy_experiment.py</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p>Generic task lifecycle (<code class="docutils literal notranslate"><span class="pre">loop</span></code>/<code class="docutils literal notranslate"><span class="pre">stop</span></code>/<code class="docutils literal notranslate"><span class="pre">get_data</span></code> contract)</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">teensyexp/tasks_abc/task.py</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p>Unity-specific task base (epoch/trial counting, env step)</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">teensyexp/tasks_abc/unity_task.py</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p>The concrete task used in practice</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">mouse_task/task_active_sensing.py</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p>Task-variant config (per-task YAML overrides)</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">mouse_task/configs/</span></code> (see <code class="docutils literal notranslate"><span class="pre">configs/README.md</span></code>)</p></td>
+</tr>
+<tr class="row-odd"><td><p>Rig Teensy (reward/lick I/O)</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">teensyexp/teensy.py</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p>Photodiode Teensy (latency capture)</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">mouse_task/latency_tests/Teensy_latency/TeensyLatency*.py</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p>Position-data socket client (task side)</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">teensyexp/tasks_abc/dlc_deque_socket.py</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p>Position-data socket server + saving (processor side)</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">mouse_task/dlc_utils/dlc_processor_socket*.py</span></code></p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+</section>
+
+    <script type="text/x-thebe-config">
+    {
+        requestKernel: true,
+        binderOptions: {
+            repo: "binder-examples/jupyter-stacks-datascience",
+            ref: "master",
+        },
+        codeMirrorConfig: {
+            theme: "abcdef",
+            mode: "python"
+        },
+        kernelOptions: {
+            name: "python3",
+            path: "./docs/software_package"
+        },
+        predefinedOutput: true
+    }
+    </script>
+    <script>kernelName = 'python3'</script>
+
+                </article>
+              
+
+              
+              
+              
+              
+                <footer class="prev-next-footer d-print-none">
+                  
+<div class="prev-next-area">
+    <a class="left-prev"
+       href="../software/mouse_task_test.html"
+       title="previous page">
+      <i class="fa-solid fa-angle-left"></i>
+      <div class="prev-next-info">
+        <p class="prev-next-subtitle">previous</p>
+        <p class="prev-next-title">Mouse task</p>
+      </div>
+    </a>
+    <a class="right-next"
+       href="active_sensing_task.html"
+       title="next page">
+      <div class="prev-next-info">
+        <p class="prev-next-subtitle">next</p>
+        <p class="prev-next-title">Active Sensing Task</p>
+      </div>
+      <i class="fa-solid fa-angle-right"></i>
+    </a>
+</div>
+                </footer>
+              
+            </div>
+            
+            
+              
+                <div class="bd-sidebar-secondary bd-toc"><div class="sidebar-secondary-items sidebar-secondary__inner">
+
+
+  <div class="sidebar-secondary-item">
+  <div class="page-toc tocsection onthispage">
+    <i class="fa-solid fa-list"></i> Contents
+  </div>
+  <nav class="bd-toc-nav page-toc">
+    <ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#the-two-processes-and-what-each-one-owns">The two processes, and what each one owns</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#startup">Startup</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#during-the-run">During the run</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#stopping">Stopping</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#saving-the-data">Saving the data</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#failure-handling">Failure handling</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#where-to-look-for-what">Where to look for what</a></li>
+</ul>
+  </nav></div>
+
+</div></div>
+              
+            
+          </div>
+          <footer class="bd-footer-content">
+            
+<div class="bd-footer-content__inner container">
+  
+  <div class="footer-item">
+    
+<p class="component-author">
+By MWMathis Lab
+</p>
+
+  </div>
+  
+  <div class="footer-item">
+    
+
+  <p class="copyright">
+    
+      © Copyright 2022.
+      <br/>
+    
+  </p>
+
+  </div>
+  
+  <div class="footer-item">
+    
+  </div>
+  
+  <div class="footer-item">
+    
+  </div>
+  
+</div>
+          </footer>
+        
+
+      </main>
+    </div>
+  </div>
+  
+  <!-- Scripts loaded after <body> so the DOM is not blocked -->
+  <script src="../../_static/scripts/bootstrap.js?digest=dfe6caa3a7d634c4db9b"></script>
+<script src="../../_static/scripts/pydata-sphinx-theme.js?digest=dfe6caa3a7d634c4db9b"></script>
+
+  <footer class="bd-footer">
+  </footer>
+  </body>
+</html>

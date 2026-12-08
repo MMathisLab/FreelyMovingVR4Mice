@@ -69,7 +69,7 @@ const thebe_selector_output = ".output, .cell_output"
     <link rel="index" title="Index" href="../../genindex.html" />
     <link rel="search" title="Search" href="../../search.html" />
     <link rel="next" title="DLC processor file" href="dlc_processor.html" />
-    <link rel="prev" title="Mouse task" href="../software/mouse_task_test.html" />
+    <link rel="prev" title="What happens when you run a session" href="experiment_lifecycle.html" />
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
   <meta name="docsearch:language" content="en"/>
   </head>
@@ -254,6 +254,7 @@ const thebe_selector_output = ".output, .cell_output"
 </ul>
 <p aria-level="2" class="caption" role="heading"><span class="caption-text">Dev - Software package Documentation</span></p>
 <ul class="current nav bd-sidenav">
+<li class="toctree-l1"><a class="reference internal" href="experiment_lifecycle.html">What happens when you run a session</a></li>
 <li class="toctree-l1 current active"><a class="current reference internal" href="#">Active Sensing Task</a></li>
 <li class="toctree-l1"><a class="reference internal" href="dlc_processor.html">DLC processor file</a></li>
 </ul>
@@ -600,7 +601,7 @@ For example see the <span class="xref myst">check_reward</span> function below. 
         <span class="bp">self</span><span class="o">.</span><span class="n">channel</span><span class="o">.</span><span class="n">set_float_parameter</span><span class="p">(</span><span class="s2">"slitSize"</span><span class="p">,</span> <span class="n">this_slit_size</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">channel</span><span class="o">.</span><span class="n">set_float_parameter</span><span class="p">(</span><span class="s2">"slit_depth"</span><span class="p">,</span> <span class="n">this_slit_depth</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">channel</span><span class="o">.</span><span class="n">set_float_parameter</span><span class="p">(</span><span class="s2">"targetsFromMidline"</span><span class="p">,</span> <span class="n">this_target_spread</span><span class="p">)</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">channel</span><span class="o">.</span><span class="n">set_float_parameter</span><span class="p">(</span><span class="s2">"targetsheight"</span><span class="p">,</span> <span class="n">this_target_height</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">channel</span><span class="o">.</span><span class="n">set_float_parameter</span><span class="p">(</span><span class="s2">"targetsHeight"</span><span class="p">,</span> <span class="n">this_target_height</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">channel</span><span class="o">.</span><span class="n">set_float_parameter</span><span class="p">(</span><span class="s2">"mouseReportDelay"</span><span class="p">,</span> <span class="n">this_mouse_report_delay</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">channel</span><span class="o">.</span><span class="n">set_float_parameter</span><span class="p">(</span><span class="s2">"startBoxDelay"</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">start_box_delay</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">channel</span><span class="o">.</span><span class="n">set_float_parameter</span><span class="p">(</span><span class="s2">"velocityThreshold"</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">velocity_threshold</span><span class="p">)</span>
@@ -802,12 +803,12 @@ For example see the <span class="xref myst">check_reward</span> function below. 
                   
 <div class="prev-next-area">
     <a class="left-prev"
-       href="../software/mouse_task_test.html"
+       href="experiment_lifecycle.html"
        title="previous page">
       <i class="fa-solid fa-angle-left"></i>
       <div class="prev-next-info">
         <p class="prev-next-subtitle">previous</p>
-        <p class="prev-next-title">Mouse task</p>
+        <p class="prev-next-title">What happens when you run a session</p>
       </div>
     </a>
     <a class="right-next"

@@ -254,6 +254,7 @@ const thebe_selector_output = ".output, .cell_output"
 </ul>
 <p aria-level="2" class="caption" role="heading"><span class="caption-text">Dev - Software package Documentation</span></p>
 <ul class="nav bd-sidenav">
+<li class="toctree-l1"><a class="reference internal" href="../software_package/experiment_lifecycle.html">What happens when you run a session</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../software_package/active_sensing_task.html">Active Sensing Task</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../software_package/dlc_processor.html">DLC processor file</a></li>
 </ul>
@@ -1157,6 +1158,11 @@ run_gui.bat
 </table>
 </div>
 <p>Classification uses keyword tags (<code class="docutils literal notranslate"><span class="pre">TS</span></code>, <code class="docutils literal notranslate"><span class="pre">DLC</span></code>, <code class="docutils literal notranslate"><span class="pre">VIDEO</span></code>, <code class="docutils literal notranslate"><span class="pre">PROC</span></code>) and glob patterns in <code class="docutils literal notranslate"><span class="pre">gui_transfer/modules/transfer.py</span></code>; parsing lives in <code class="docutils literal notranslate"><span class="pre">gui_transfer/utils/session_files.py</span></code>. The server mirror is <code class="docutils literal notranslate"><span class="pre">vr4mice/actions/populate_rig.py</span></code> → <code class="docutils literal notranslate"><span class="pre">get_files_paths()</span></code>.</p>
+<p><strong>Multi-camera rigs:</strong> on rigs with more than one camera, timestamp/video filenames carry a
+camera index suffix (<code class="docutils literal notranslate"><span class="pre">..._CAMERA3.npy</span></code>, <code class="docutils literal notranslate"><span class="pre">..._VIDEO3.avi</span></code>). <code class="docutils literal notranslate"><span class="pre">camera_number_from_filename()</span></code> +
+<code class="docutils literal notranslate"><span class="pre">find_related_files()</span></code> in <code class="docutils literal notranslate"><span class="pre">gui_transfer/utils/session_files.py</span></code> keep sibling autofill on the same
+camera; when the picked file has no camera number of its own (DLC/PROC/teensy) and several
+cameras are present, autofill defaults to <code class="docutils literal notranslate"><span class="pre">DEFAULT_CAMERA_NUMBER</span></code>. Details: <code class="docutils literal notranslate"><span class="pre">dj_pipeline/gui_transfer/README.md</span></code> → <em>Multi-camera rigs</em>.</p>
 <p><strong>If naming changes</strong>, update GUI + populate + tests in one change set — patterns are <strong>not</strong> configurable in <code class="docutils literal notranslate"><span class="pre">config.json</span></code>. Full checklist and limitations: <code class="docutils literal notranslate"><span class="pre">dj_pipeline/gui_transfer/README.md</span></code> → <em>Rig filename contract</em>.</p>
 <p>Further GUI module details: <code class="docutils literal notranslate"><span class="pre">dj_pipeline/gui_transfer/README.md</span></code>.</p>
 <p>The GUI transfers <strong>experiment metadata</strong> and rig files only (videos stay on the rig).</p>
