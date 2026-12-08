@@ -283,8 +283,12 @@ class ActiveSensingTask(UnityTask):
         self.dlc_time_step = []
         self.trial_mouse_report_delay = []
 
-        # self.set_channel()
-        # self.reset_environment()
+    def stop(self):
+        """Stop the task: parent's teardown, plus closing the DLC socket client if one was opened."""
+        super().stop()
+        dlc_client = getattr(self, "dlcClient", None)
+        if dlc_client is not None:
+            dlc_client.close()
 
     def _get_dlc_on_frame(self):
         """
@@ -372,7 +376,7 @@ class ActiveSensingTask(UnityTask):
         self.channel.set_float_parameter("slitSize", this_slit_size)
         self.channel.set_float_parameter("slit_depth", this_slit_depth)
         self.channel.set_float_parameter("targetsFromMidline", this_target_spread)
-        self.channel.set_float_parameter("targetsheight", this_target_height)
+        self.channel.set_float_parameter("targetsHeight", this_target_height)
         self.channel.set_float_parameter("mouseReportDelay", this_mouse_report_delay)
         self.channel.set_float_parameter("startBoxDelay", self.start_box_delay)
         self.channel.set_float_parameter("velocityThreshold", self.velocity_threshold)
