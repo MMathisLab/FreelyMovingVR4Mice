@@ -1,3 +1,4 @@
+from __future__ import annotations
 import pickle
 import time
 import importlib.util
@@ -11,9 +12,16 @@ from typing import Any, Dict, Optional
 
 import numpy as np
 from numpy.typing import NDArray
-from dlclivegui.processors import PROCESSOR_REGISTRY, register_processor  # type: ignore[import-not-found]
 
-from dlclivegui.processors import PROCESSOR_REGISTRY, register_processor  # type: ignore[import-not-found]
+# Prefer the compatibility shim so this module loads in both old and new DLCLiveGUI releases.
+try:
+    from dlc_utils.processor_registry_compat import PROCESSOR_REGISTRY, register_processor
+except ModuleNotFoundError:
+    try:
+        from processor_registry_compat import PROCESSOR_REGISTRY, register_processor
+    except ModuleNotFoundError:
+        raise ImportError("Could not import the processor registry compatibility module")
+
 
 try:
     from dlc_utils.processor_with_signal import ProcessorWithSignal

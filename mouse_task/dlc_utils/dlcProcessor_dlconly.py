@@ -1,8 +1,13 @@
 import numpy as np
 from dlclive.processor.processor import Processor
-from dlclivegui.processors import PROCESSOR_REGISTRY, register_processor
 from math import sqrt, acos, atan2, copysign, degrees
 import pickle
+
+# Prefer the compatibility shim so this module loads in both old and new DLCLiveGUI releases.
+try:
+    from dlc_utils.processor_registry_compat import PROCESSOR_REGISTRY, register_processor
+except ModuleNotFoundError:
+    from processor_registry_compat import PROCESSOR_REGISTRY, register_processor
 
 PROCESSOR_REGISTRY.pop("dlc_only", None)
 

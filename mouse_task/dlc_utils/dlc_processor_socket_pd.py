@@ -1,3 +1,4 @@
+from __future__ import annotations
 import numpy as np
 import importlib.util
 import sys
@@ -5,9 +6,12 @@ import warnings
 from pathlib import Path
 
 from typing import Any, Dict
-from dlclivegui.processors import PROCESSOR_REGISTRY, register_processor
 
-from dlclivegui.processors import PROCESSOR_REGISTRY, register_processor
+# Prefer the compatibility shim so this module loads in both old and new DLCLiveGUI releases.
+try:
+    from dlc_utils.processor_registry_compat import PROCESSOR_REGISTRY, register_processor
+except ModuleNotFoundError:
+    from processor_registry_compat import PROCESSOR_REGISTRY, register_processor
 
 try:
     from latency_tests.Teensy_latency.TeensyLatency import TeensyLatency

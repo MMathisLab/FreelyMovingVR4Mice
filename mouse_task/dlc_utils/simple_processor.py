@@ -1,11 +1,12 @@
 from dlclive.processor.processor import Processor
 import pickle
 import time
-from dlclivegui.processors import PROCESSOR_REGISTRY, register_processor  # type: ignore[import-not-found]
 
-PROCESSOR_REGISTRY.pop("TeensyLaser", None)
-
-from dlclivegui.processors import PROCESSOR_REGISTRY, register_processor  # type: ignore[import-not-found]
+# Prefer the compatibility shim so this module loads in both old and new DLCLiveGUI releases.
+try:
+    from dlc_utils.processor_registry_compat import PROCESSOR_REGISTRY, register_processor
+except ModuleNotFoundError:
+    from processor_registry_compat import PROCESSOR_REGISTRY, register_processor
 
 PROCESSOR_REGISTRY.pop("TeensyLaser", None)
 
