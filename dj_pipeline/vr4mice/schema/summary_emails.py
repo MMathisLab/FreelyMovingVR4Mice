@@ -111,15 +111,33 @@ def summary_email_allowed(dataset: str, *, logger=None) -> bool:
     return True
 
 
+def session_day_number(dataset: str) -> Optional[int]:
+    """Return the exp.Session day number linked to ``dataset``, or None."""
+    try:
+        from vr4mice.schema import base
+
+        rows = (base.Base() & {"dataset": dataset}).fetch("day")
+        return int(rows[0]) if len(rows) else None
+    except Exception as err:
+        logger.warning("Could not fetch session day number for %s: %s", dataset, err)
+        return None
+
+
 def build_summary_email_key(dataset: str) -> Optional[dict]:
-    """Build the key dict expected by base_actions.send_email.email."""
+    """Build the key dict expected by base_actions.send_email.email.
+
+    ``day`` is the exp.Session day number (days since the start of the
+    experiment); falls back to the session date if no Base row is linked.
+    """
     parsed = base_analysis.SummaryPlots().parse_dataset(dataset)
     if not parsed or not parsed.get("mouse_name"):
         return None
+    day_number = session_day_number(dataset)
     return {
         "dataset": dataset,
         "mouse_name": parsed["mouse_name"],
-        "day": parsed["day"],
+        "day": day_number if day_number is not None else parsed["day"],
+        "date": parsed["day"],
         "attempt": parsed["attempt"],
     }
 
