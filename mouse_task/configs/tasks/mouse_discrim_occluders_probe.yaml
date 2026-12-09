@@ -1,0 +1,26 @@
+class_name: DiscWithOcclProbeTask
+description: |
+  Discrimination task with occluders on, plus closed-loop probe trials.
+
+  On a random ``probe_prob`` fraction of trials, a live decision variable
+  (logistic regression on the current pose, see mouse_task/live_dv.py) is
+  computed every step from trial onset to report and converted to P(target),
+  the probability of choosing the current target side. When P(target) reaches
+  the trial's threshold (not while the mouse is behind the start box), the
+  objects are either switched (target/distractor swap sides, reward follows
+  the target) or unveiled (occluder walls removed). Thresholds are set per
+  probe type (``probe_thresholds_switch`` / ``probe_thresholds_unveil``); each
+  probe trial draws one (type, threshold) condition uniformly.
+  The DV model is read from ``dv_model_path`` (common.yaml default:
+  mouse_task/models/live_dv.npz, written by dj_pipeline/vr4mice/live_dv/train.py).
+
+# Only the parameters that differ from configs/common.yaml.
+params:
+  session_label:
+  - ar_discrim_occluders_probe
+  slit_size:
+  - 4.3
+  - 12.0
+  - 2
+  occlusion_type: 1.0
+  probe_prob: 0.15  # probe types, thresholds and model path from common.yaml
