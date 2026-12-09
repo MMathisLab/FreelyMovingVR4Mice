@@ -61,6 +61,14 @@ public class Mouse_move : Agent
 	Stopwatch stopwatch;
     float lastFrameTime;
 
+	// Closed-loop probe trials (see mouse_task/task_active_sensing.py).
+	// Python sets the "probe_event" parameter to code + 10 * nonce
+	// (code 1 = switch target/distractor sides, 2 = unveil/remove occluder).
+	// Each distinct value is applied at most once, so a stale value left over
+	// after Unity ends an episode by itself is never re-applied.
+	public float probe_applied = 0f;      // code applied this episode (obs 13)
+	private float last_probe_event = 0f;  // last probe_event value applied
+
 
 	// Runs once, before ML-Agents collects sensors. Installs optional modules (see ModuleLoader.cs).
 	public override void Initialize()
@@ -112,6 +120,7 @@ public class Mouse_move : Agent
 
       ITIScreenOff();
       ITI = false;
+      probe_applied = 0f;
 
       plane.GetComponent<Target_spawner>().walls_reset();
 
@@ -180,6 +189,9 @@ public class Mouse_move : Agent
 
 		mouseInLeft_box = agentInBox(L_box_x_min, L_box_x_max, L_box_z_min, L_box_z_max, false);
 
+		// Apply a pending probe before the report check so the reward follows it.
+		CheckProbeEvent();
+
 		if (mouse_can_report)
 		{
 			//UnityEngine.Debug.Log("mouse can report");
@@ -229,6 +241,35 @@ public class Mouse_move : Agent
 		sensor.AddObservation(sync.GetComponent<PhotodiodeChange>().sync_state);// 10
 		sensor.AddObservation(photodiode_change_value); //11
 		sensor.AddObservation(start_box_delay); // 12
+		sensor.AddObservation(probe_applied); // 13 (0 none, 1 switch, 2 unveil)
+	}
+
+	void CheckProbeEvent()
+	{
+		if (ITI || probe_applied != 0f)
+		{
+			return;
+		}
+		float probe_event = Academy.Instance.EnvironmentParameters.GetWithDefault("probe_event", 0f);
+		if (probe_event <= 0f || probe_event == last_probe_event)
+		{
+			return;
+		}
+		last_probe_event = probe_event;
+		float code = Mathf.Round(probe_event) % 10f;
+		Target_spawner spawner = plane.GetComponent<Target_spawner>();
+		if (code == 1f)
+		{
+			spawner.SwapTargetSides();
+			probe_applied = 1f;
+			UnityEngine.Debug.Log("probe: switch");
+		}
+		else if (code == 2f)
+		{
+			spawner.RemoveOccluder();
+			probe_applied = 2f;
+			UnityEngine.Debug.Log("probe: unveil");
+		}
 	}
 
 	public override void Heuristic(in ActionBuffers actionsOut)

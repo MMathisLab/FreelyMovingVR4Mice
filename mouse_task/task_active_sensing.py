@@ -15,12 +15,13 @@ import pathlib
 import numpy as np
 import time
 
-from mouse_task.helpers import load_task_config, process_config
+from mouse_task.helpers import CONFIG_DIR, _load_yaml, load_task_config, process_config
 
 from teensyexp.tasks_abc.unity_task import UnityTask
 from teensyexp.tasks_abc.dlc_deque_socket import DLCClient
 from teensyexp.teensy import Teensy
 from mouse_task.kfilter import OneEuroFilter
+from mouse_task.live_dv import LiveDVModel, proba_target
 
 from typing import List, Optional
 
@@ -29,6 +30,20 @@ _DEFAULT_CONFIG_FILE = pathlib.Path(__file__).parent / "task_config.json"
 
 # Marks a param not explicitly passed, so it is resolved from task_config.
 _UNSET = object()
+
+# Closed-loop probe params added after the original parameter set: when the task
+# is built without task_config and they are not passed, take them from
+# configs/common.yaml (probes off).
+_PROBE_KEYS = (
+    "probe_prob",
+    "probe_types",
+    "probe_thresholds_switch",
+    "probe_thresholds_unveil",
+    "dv_model_path",
+)
+
+# Relative dv_model_path values are resolved from the mouse_task package.
+_PACKAGE_DIR = pathlib.Path(__file__).parent
 
 
 class ActiveSensingTask(UnityTask):
@@ -74,6 +89,11 @@ class ActiveSensingTask(UnityTask):
         grey_screen_active: Integer, specifies whether to show the grey ITI screen or not (`0` = no grey screen, `1` = grey screen)
         target_distance: Integer, specifies the distance of the targets in y.
         use_dlc: Bool, specifies whether to use the dlc socket or not, this is mainly used for debugging, it should be set to true for the task to run.
+        probe_prob: Float, probability that a trial is a closed-loop probe trial (default `0.0` = no probes). The live decision variable (DV) is computed every step from trial onset to report (see `mouse_task/live_dv.py`): the model predicts P(left choice), converted to P(target) = probability of choosing the current target side. On a probe trial the probe fires once when P(target) >= the trial's threshold. If the threshold is never reached the trial stays a normal trial.
+        probe_types: List of str, probe manipulations drawn uniformly per probe trial: `"switch"` = swap target/distractor sides (the rewarded side follows the target), `"unveil"` = remove the occluder walls.
+        probe_thresholds_switch: List of float, P(target) thresholds for switch probes.
+        probe_thresholds_unveil: List of float, P(target) thresholds for unveil probes. Each probe trial draws one (type, threshold) condition uniformly among all of them (types in `probe_types`).
+        dv_model_path: Str, path to the `.npz` DV model written by `dj_pipeline/vr4mice/live_dv/train.py` (default `models/live_dv.npz`; relative paths are from the `mouse_task` folder). Loaded only when `probe_prob > 0`.
     """
 
     def __init__(
@@ -114,6 +134,11 @@ class ActiveSensingTask(UnityTask):
         grey_screen_active: float = _UNSET,
         target_distance: float = _UNSET,
         use_dlc: bool = _UNSET,
+        probe_prob: float = _UNSET,
+        probe_types: List[str] = _UNSET,
+        probe_thresholds_switch: List[float] = _UNSET,
+        probe_thresholds_unveil: List[float] = _UNSET,
+        dv_model_path: str = _UNSET,
     ):
 
         # Resolve params: explicit args win, else fall back to task_config.
@@ -123,6 +148,10 @@ class ActiveSensingTask(UnityTask):
             merged.update({k: v for k, v in _explicit.items() if k in merged})
         else:
             merged = _explicit
+        if any(k not in merged for k in _PROBE_KEYS):
+            common = _load_yaml(CONFIG_DIR / "common.yaml")
+            for k in _PROBE_KEYS:
+                merged.setdefault(k, common[k])
         _missing = [k for k, v in locals().items() if v is _UNSET and k not in merged]
         if _missing:
             raise ValueError(
@@ -162,6 +191,13 @@ class ActiveSensingTask(UnityTask):
         grey_screen_active = merged["grey_screen_active"]
         target_distance = merged["target_distance"]
         use_dlc = merged["use_dlc"]
+        probe_prob = merged["probe_prob"]
+        probe_types = merged["probe_types"]
+        probe_thresholds = {
+            "switch": merged["probe_thresholds_switch"],
+            "unveil": merged["probe_thresholds_unveil"],
+        }
+        dv_model_path = merged["dv_model_path"]
 
         # Initialized in init_DLC_live()
         self.t_count = None
@@ -283,12 +319,203 @@ class ActiveSensingTask(UnityTask):
         self.dlc_time_step = []
         self.trial_mouse_report_delay = []
 
+        # Closed-loop probe trials driven by the live decision variable (DV)
+        self._init_probes(probe_prob, probe_types, probe_thresholds, dv_model_path)
+
     def stop(self):
         """Stop the task: parent's teardown, plus closing the DLC socket client if one was opened."""
         super().stop()
         dlc_client = getattr(self, "dlcClient", None)
         if dlc_client is not None:
             dlc_client.close()
+
+    # Unity probe codes (``probe_event`` channel parameter, ``state[13]``)
+    PROBE_CODES = {"switch": 1, "unveil": 2}
+
+    def _init_probes(self, probe_prob, probe_types, probe_thresholds, dv_model_path):
+        """Validate probe parameters, load the DV model and create the logs."""
+        probe_prob = float(probe_prob)
+        if not 0.0 <= probe_prob <= 1.0:
+            raise ValueError(f"probe_prob must be in [0, 1], got {probe_prob}")
+        probe_types = [str(p) for p in self.as_list(probe_types)]
+        unknown = [p for p in probe_types if p not in self.PROBE_CODES]
+        if unknown:
+            raise ValueError(
+                f"Unknown probe_types {unknown}; valid: {list(self.PROBE_CODES)}"
+            )
+        probe_thresholds = self._parse_probe_thresholds(probe_thresholds, probe_types)
+        # thresholds for types not in probe_types are ignored
+        conditions = [
+            (t, thr) for t in probe_types for thr in probe_thresholds.get(t, [])
+        ]
+        if probe_prob > 0 and not conditions:
+            raise ValueError(
+                "probe_prob > 0 needs probe_types and probe_thresholds_<type>"
+            )
+
+        self.probe_prob = probe_prob
+        self.probe_types = probe_types
+        self.probe_thresholds = probe_thresholds  # {type: [thresholds]}
+        self.probe_conditions = conditions  # (type, threshold), drawn uniformly
+        self.dv_model_path = str(dv_model_path or "")
+        self.dv_model = None
+        if probe_prob > 0:
+            if not self.dv_model_path:
+                raise ValueError(
+                    "probe_prob > 0 requires dv_model_path (DV model .npz)"
+                )
+            path = pathlib.Path(self.dv_model_path)
+            if not path.is_absolute():
+                path = _PACKAGE_DIR / path
+            if not path.is_file():
+                raise FileNotFoundError(
+                    f"DV model not found: {path}. Train it with "
+                    "dj_pipeline/vr4mice/live_dv/train.py and copy /shared/live_dv/live_dv.npz "
+                    "from the pipeline server to this path."
+                )
+            self.dv_model = LiveDVModel.load(path)
+            self.dv_model_path = str(path)
+
+        # Current-trial probe state
+        self._probe_armed = False
+        self._probe_type = ""
+        self._probe_threshold = np.nan
+        self._probe_fired = False
+        self._probe_nonce = 0  # makes every fired probe_event value unique
+
+        # Per-trial logs (appended in set_channel, updated when a probe fires)
+        self.trial_object_on_left = []  # target side at trial onset
+        self.trial_is_probe = []
+        self.trial_probe_type = []
+        self.trial_probe_threshold = []
+        self.trial_probe_fired = []
+        self.trial_probe_fired_step = []
+        self.trial_probe_fired_time = []
+        self.trial_probe_fired_proba = []
+        self.trial_probe_fired_x = []
+        self.trial_probe_fired_z = []
+        # Per-step P(left) (one entry per get_action call, i.e. aligned with
+        # `step`); P(target) = P(left) if trial_object_on_left else 1 - P(left)
+        self.dv_proba_left = []
+
+    @staticmethod
+    def _parse_probe_thresholds(probe_thresholds, probe_types):
+        """``{type: [thresholds]}`` for the types in ``probe_types``.
+
+        Args:
+            probe_thresholds: ``{type: list}`` (``probe_thresholds_<type>``
+                parameters) or one list used for every type.
+        """
+        if not isinstance(probe_thresholds, dict):
+            probe_thresholds = {t: probe_thresholds for t in probe_types}
+        parsed = {
+            t: [float(v) for v in np.atleast_1d(probe_thresholds.get(t, []))]
+            for t in probe_types
+        }
+        for t, values in parsed.items():
+            if any(not 0.5 < v < 1.0 for v in values):
+                raise ValueError(
+                    f"probe_thresholds_{t} are P(target) values and must be in "
+                    f"(0.5, 1), got {values}"
+                )
+        return parsed
+
+    def _draw_probe(self):
+        """Per-trial probe draw; called from set_channel at every trial start."""
+        self._probe_armed = bool(np.random.rand() < self.probe_prob)
+        if self._probe_armed:
+            probe_type, threshold = self.probe_conditions[
+                np.random.randint(len(self.probe_conditions))
+            ]
+            self._probe_type = str(probe_type)
+            self._probe_threshold = float(threshold)
+        else:
+            self._probe_type = ""
+            self._probe_threshold = np.nan
+        self._probe_fired = False
+        if self.dv_model is not None:
+            self.dv_model.reset()
+        # Clear any probe from the previous trial before Unity starts the episode.
+        self.channel.set_float_parameter("probe_event", 0.0)
+
+        self.trial_object_on_left.append(float(self.object_on_left))
+        self.trial_is_probe.append(self._probe_armed)
+        self.trial_probe_type.append(self._probe_type)
+        self.trial_probe_threshold.append(self._probe_threshold)
+        self.trial_probe_fired.append(False)
+        self.trial_probe_fired_step.append(-1)
+        self.trial_probe_fired_time.append(np.nan)
+        self.trial_probe_fired_proba.append(np.nan)
+        self.trial_probe_fired_x.append(np.nan)
+        self.trial_probe_fired_z.append(np.nan)
+
+    def _update_dv(self, pose):
+        """Compute the live DV on the current pose and fire the probe if due.
+
+        Args:
+            pose: The action sent to Unity this step, ``[x, z, heading_deg, ...]``
+                in unity coordinates. Unity sets the agent to exactly this pose
+                and echoes it in ``state[0:3]``, the signal the offline training
+                DataFrame is built from.
+
+        The DV is evaluated and logged from trial onset to report (``state[4]``
+        ITI flag == 0), including while the mouse is still in the start box;
+        the probe cannot fire behind the start box (``_not_behind_start_box``).
+        """
+        p_left = np.nan
+        pose = np.asarray(pose, dtype=float).reshape(-1)
+        if (
+            self.dv_model is not None
+            and self.state is not None
+            and len(self.state) > 4
+            and self.state[4] == 0
+        ):
+            p_left = self.dv_model.update(self.cur_time, pose[0], pose[1], pose[2])
+        self.dv_proba_left.append(p_left)
+
+        if (
+            self._probe_armed
+            and not self._probe_fired
+            and np.isfinite(p_left)
+            and self._not_behind_start_box(pose[1])
+        ):
+            p_target = proba_target(p_left, self.object_on_left)
+            if p_target >= self._probe_threshold:
+                self._fire_probe(p_target, pose)
+        return p_left
+
+    def _not_behind_start_box(self, z_unity):
+        """False while the mouse is behind the start box (further from the screen).
+
+        Probes can fire anywhere from the start box onwards (inside it
+        included), but not behind it, where wandering trials would trigger.
+        ``start_box`` z bounds are unity coordinates; the screen side is the
+        larger z (report boxes at z -4..-2), so the back edge is
+        ``min(start_box[2], start_box[3])`` (-9 by default, i.e. physical
+        y = -20.25).
+        """
+        back = min(float(self.start_box[2]), float(self.start_box[3]))
+        return float(z_unity) >= back
+
+    def _fire_probe(self, p_target, pose):
+        """Send the probe to Unity (applied on the next env.step) and log it."""
+        code = self.PROBE_CODES[self._probe_type]
+        self._probe_nonce += 1
+        # Unity applies a value once (code = value % 10), see Mouse_move.CheckProbeEvent
+        self.channel.set_float_parameter(
+            "probe_event", float(code + 10 * self._probe_nonce)
+        )
+        self._probe_fired = True
+        self.trial_probe_fired[-1] = True
+        self.trial_probe_fired_step[-1] = self.step
+        self.trial_probe_fired_time[-1] = self.cur_time
+        self.trial_probe_fired_proba[-1] = p_target
+        self.trial_probe_fired_x[-1] = float(pose[0])
+        self.trial_probe_fired_z[-1] = float(pose[1])
+        print(
+            f"___ Probe '{self._probe_type}' fired: P(target)={p_target:.2f} "
+            f"(threshold {self._probe_threshold}) ___"
+        )
 
     def _get_dlc_on_frame(self):
         """
@@ -419,6 +646,8 @@ class ActiveSensingTask(UnityTask):
         self.trial_reward_size.append(self.reward_size)
         self.trial_prob_obj_on_left.append(self.prob_obj_on_left)
 
+        self._draw_probe()
+
     def get_action(self):
         """
         Get actions from DLC and parse them to unity.
@@ -431,6 +660,7 @@ class ActiveSensingTask(UnityTask):
         else:
             output = self._get_dlc_on_frame()
 
+        self._update_dv(output)
         return output
 
     def check_reward(self):
@@ -602,4 +832,34 @@ class ActiveSensingTask(UnityTask):
         data_dict["trial_prob_object_left"] = np.array(self.trial_prob_obj_on_left)
         data_dict["trial_target_spread"] = np.array(self.trial_target_spread)
         data_dict["trial_target_height"] = np.array(self.trial_target_height)
+
+        # Closed-loop probe trials
+        data_dict["probe_prob"] = self.probe_prob
+        data_dict["probe_types_param"] = np.array(self.probe_types)
+        data_dict["probe_thresholds_param"] = dict(self.probe_thresholds)
+        data_dict["probe_conditions_param"] = list(self.probe_conditions)
+        data_dict["dv_model_path"] = self.dv_model_path
+        data_dict["dv_proba_left"] = np.array(self.dv_proba_left, dtype=float)
+        data_dict["trial_object_on_left"] = np.array(
+            self.trial_object_on_left, dtype=float
+        )
+        data_dict["trial_is_probe"] = np.array(self.trial_is_probe, dtype=bool)
+        data_dict["trial_probe_type"] = np.array(self.trial_probe_type)
+        data_dict["trial_probe_threshold"] = np.array(
+            self.trial_probe_threshold, dtype=float
+        )
+        data_dict["trial_probe_fired"] = np.array(self.trial_probe_fired, dtype=bool)
+        data_dict["trial_probe_fired_step"] = np.array(self.trial_probe_fired_step)
+        data_dict["trial_probe_fired_time"] = np.array(
+            self.trial_probe_fired_time, dtype=float
+        )
+        data_dict["trial_probe_fired_proba"] = np.array(
+            self.trial_probe_fired_proba, dtype=float
+        )
+        data_dict["trial_probe_fired_x"] = np.array(
+            self.trial_probe_fired_x, dtype=float
+        )
+        data_dict["trial_probe_fired_z"] = np.array(
+            self.trial_probe_fired_z, dtype=float
+        )
         return data_dict
