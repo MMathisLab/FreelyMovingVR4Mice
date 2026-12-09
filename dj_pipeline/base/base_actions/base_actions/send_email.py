@@ -60,7 +60,9 @@ def email(
         subject = f"{pipeline_name} pipeline failed for Mouse: {mouse}, Training performance on day {day} and attempt {attempt}."
         body = message
     else:
-        subject = f"Mouse: {mouse}. Training Performance on day {day}, attempt {attempt}."
+        subject = (
+            f"Mouse: {mouse}. Training Performance on day {day}, attempt {attempt}."
+        )
         session_date = key.get("date")
         when = f"day {day} ({session_date})" if session_date else f"day {day}"
         body = f"Please find attached the {pipeline_name} summary report for the mouse {mouse}. The training performance reported here is on {when} and attempt {attempt}"
