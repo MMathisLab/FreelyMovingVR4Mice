@@ -149,15 +149,19 @@ class TestProbeTask(unittest.TestCase):
         return task
 
     def test_probe_task_params_from_yaml(self):
+        from mouse_task.helpers import load_task_config
+
+        cfg = load_task_config("mouse_discrim_occluders_probe")
         task = self._build()
-        self.assertEqual(task.probe_prob, 0.15)
-        self.assertEqual(task.probe_types, ["switch", "unveil"])
+        self.assertEqual(task.probe_prob, cfg["probe_prob"])
+        self.assertEqual(task.probe_types, cfg["probe_types"])
+        expected = {t: cfg[f"probe_thresholds_{t}"] for t in cfg["probe_types"]}
+        self.assertEqual(task.probe_thresholds, expected)
         self.assertEqual(
-            task.probe_thresholds, {"switch": [0.6, 0.85], "unveil": [0.6]}
+            task.probe_conditions,
+            [(t, thr) for t in cfg["probe_types"] for thr in expected[t]],
         )
-        self.assertEqual(
-            task.probe_conditions, [("switch", 0.6), ("switch", 0.85), ("unveil", 0.6)]
-        )
+        self.assertEqual(task.probe_hold_s, cfg["probe_hold_s"])
         self.assertIsInstance(task.dv_model, LiveDVModel)
         inv = self._build(mouse_task.InvDiscOcclProbeTask)
         self.assertEqual(inv.target_selection_param, 3.0)
@@ -225,14 +229,14 @@ class TestProbeTask(unittest.TestCase):
         self.assertAlmostEqual(is_probe.mean(), 0.15, delta=0.02)
         types = np.array(task.trial_probe_type)[is_probe]
         thr = np.array(task.trial_probe_threshold)[is_probe]
-        # three conditions, drawn uniformly
+        # the task's conditions (from the YAML), drawn uniformly
         conditions = list(zip(types, thr))
-        self.assertEqual(
-            set(conditions), {("switch", 0.6), ("switch", 0.85), ("unveil", 0.6)}
-        )
+        self.assertEqual(set(conditions), set(task.probe_conditions))
         for cond in set(conditions):
             self.assertAlmostEqual(
-                conditions.count(cond) / len(conditions), 1 / 3, delta=0.05
+                conditions.count(cond) / len(conditions),
+                1 / len(task.probe_conditions),
+                delta=0.05,
             )
         self.assertTrue(
             np.all(np.isnan(np.array(task.trial_probe_threshold)[~is_probe]))
@@ -240,6 +244,30 @@ class TestProbeTask(unittest.TestCase):
         self.assertEqual(len(task.trial_object_on_left), n)
         # probe_event is cleared at every trial start
         task.channel.set_float_parameter.assert_called_with("probe_event", 0.0)
+
+    def test_no_unveil_at_widest_aperture(self):
+        np.random.seed(2)
+        task = self._build()
+        self.assertEqual(list(task.slit_sizes), [4.3, 12.0])  # probe task
+        self.assertEqual(task.probe_unveil_below_aperture, 12.0)  # common.yaml
+        n = 4000
+        for slit in (4.3, 12.0):
+            first = len(task.trial_is_probe)
+            for _ in range(n):
+                task._draw_probe(slit)
+            is_probe = np.array(task.trial_is_probe[first:])
+            # the probe rate does not depend on the aperture
+            self.assertAlmostEqual(is_probe.mean(), task.probe_prob, delta=0.02)
+            types = set(np.array(task.trial_probe_type[first:])[is_probe])
+            if slit < 12.0:
+                self.assertEqual(types, {"switch", "unveil"})
+            else:  # all probe trials at the widest aperture are switches
+                self.assertEqual(types, {"switch"})
+        # only unveil allowed and a wide aperture -> no probe at all
+        only_unveil = self._build(probe_types=["unveil"])
+        for _ in range(200):
+            only_unveil._draw_probe(12.0)
+        self.assertFalse(any(only_unveil.trial_is_probe))
 
     def test_thresholds_per_type_and_types_subset(self):
         task = self._build(
@@ -264,10 +292,12 @@ class TestProbeTask(unittest.TestCase):
         self.assertFalse(any(task.trial_is_probe))
 
     def _run_trial(
-        self, task, armed, ptype, thr, p_lefts, obj_left=1.0, iti=0.0, zs=None
+        self, task, armed, ptype, thr, p_lefts, obj_left=1.0, iti=0.0, zs=None, hold=0.0
     ):
-        """One trial; ``zs`` is the unity z per step (default -4: past the start box)."""
+        """One trial, 20 ms steps; ``zs`` is the unity z per step (default -4:
+        past the start box); ``hold`` is ``probe_hold_s`` (0: first sample)."""
         zs = [-4.0] * len(p_lefts) if zs is None else zs
+        task.probe_hold_s = hold
         task.object_on_left = obj_left
         task._draw_probe()
         task._probe_armed = armed
@@ -303,6 +333,37 @@ class TestProbeTask(unittest.TestCase):
         self.assertEqual(task.trial_probe_fired_x[-1], 1.0)  # current pose
         self.assertEqual(task.trial_probe_fired_z[-1], -4.0)
         task.dv_model.update.assert_called_with(task.cur_time, 1.0, -4.0, 10.0)
+
+    def test_fires_after_hold(self):
+        task = self._build()
+        # 0.04 s hold = 3 samples at 20 ms: a 2-sample spike does not fire,
+        # the 3rd consecutive sample above threshold does
+        self._run_trial(
+            task, True, "switch", 0.7, [0.8, 0.8, 0.6, 0.75, 0.72, 0.9, 0.95], hold=0.04
+        )
+        self.assertTrue(task.trial_probe_fired[-1])
+        self.assertEqual(task.trial_probe_fired_step[-1], task.step - 1)
+        self.assertAlmostEqual(task.trial_probe_fired_proba[-1], 0.9)
+        self.assertEqual(len(self._probe_calls(task)), 1)
+        # never held long enough -> no probe
+        self._run_trial(task, True, "switch", 0.7, [0.8, 0.8, 0.6, 0.8, 0.8], hold=0.04)
+        self.assertFalse(task.trial_probe_fired[-1])
+        # the time behind the start box does not count toward the hold
+        self._run_trial(
+            task,
+            True,
+            "switch",
+            0.7,
+            [0.9, 0.9, 0.9, 0.9],
+            zs=[-10.0, -8.0, -8.0, -8.0],
+            hold=0.04,
+        )
+        self.assertTrue(task.trial_probe_fired[-1])
+        self.assertEqual(task.trial_probe_fired_step[-1], task.step)
+
+    def test_bad_hold_raises(self):
+        with self.assertRaises(ValueError):
+            self._build(probe_hold_s=-0.01)
 
     def test_no_fire_behind_start_box(self):
         task = self._build()

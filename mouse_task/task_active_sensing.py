@@ -39,6 +39,8 @@ _PROBE_KEYS = (
     "probe_types",
     "probe_thresholds_switch",
     "probe_thresholds_unveil",
+    "probe_hold_s",
+    "probe_unveil_below_aperture",
     "dv_model_path",
 )
 
@@ -93,6 +95,8 @@ class ActiveSensingTask(UnityTask):
         probe_types: List of str, probe manipulations drawn uniformly per probe trial: `"switch"` = swap target/distractor sides (the rewarded side follows the target), `"unveil"` = remove the occluder walls.
         probe_thresholds_switch: List of float, P(target) thresholds for switch probes.
         probe_thresholds_unveil: List of float, P(target) thresholds for unveil probes. Each probe trial draws one (type, threshold) condition uniformly among all of them (types in `probe_types`).
+        probe_unveil_below_aperture: Float, unveil probes are only drawn on trials whose slit size is below this value (an unveil at a wide aperture brings little information); on the other trials a probe trial draws among the remaining conditions (e.g. switch only).
+        probe_hold_s: Float, P(target) must stay >= the threshold (and not behind the start box) for this long, in seconds, before the probe fires, so single-sample spikes do not trigger it (`0` = fire on the first sample above threshold).
         dv_model_path: Str, path to the `.npz` DV model written by `dj_pipeline/vr4mice/live_dv/train.py` (default `models/live_dv.npz`; relative paths are from the `mouse_task` folder). Loaded only when `probe_prob > 0`.
     """
 
@@ -138,6 +142,8 @@ class ActiveSensingTask(UnityTask):
         probe_types: List[str] = _UNSET,
         probe_thresholds_switch: List[float] = _UNSET,
         probe_thresholds_unveil: List[float] = _UNSET,
+        probe_hold_s: float = _UNSET,
+        probe_unveil_below_aperture: float = _UNSET,
         dv_model_path: str = _UNSET,
     ):
 
@@ -197,6 +203,8 @@ class ActiveSensingTask(UnityTask):
             "switch": merged["probe_thresholds_switch"],
             "unveil": merged["probe_thresholds_unveil"],
         }
+        probe_hold_s = merged["probe_hold_s"]
+        probe_unveil_below_aperture = merged["probe_unveil_below_aperture"]
         dv_model_path = merged["dv_model_path"]
 
         # Initialized in init_DLC_live()
@@ -320,7 +328,14 @@ class ActiveSensingTask(UnityTask):
         self.trial_mouse_report_delay = []
 
         # Closed-loop probe trials driven by the live decision variable (DV)
-        self._init_probes(probe_prob, probe_types, probe_thresholds, dv_model_path)
+        self._init_probes(
+            probe_prob,
+            probe_types,
+            probe_thresholds,
+            dv_model_path,
+            probe_hold_s,
+            probe_unveil_below_aperture,
+        )
 
     def stop(self):
         """Stop the task: parent's teardown, plus closing the DLC socket client if one was opened."""
@@ -332,11 +347,24 @@ class ActiveSensingTask(UnityTask):
     # Unity probe codes (``probe_event`` channel parameter, ``state[13]``)
     PROBE_CODES = {"switch": 1, "unveil": 2}
 
-    def _init_probes(self, probe_prob, probe_types, probe_thresholds, dv_model_path):
+    def _init_probes(
+        self,
+        probe_prob,
+        probe_types,
+        probe_thresholds,
+        dv_model_path,
+        probe_hold_s,
+        probe_unveil_below_aperture,
+    ):
         """Validate probe parameters, load the DV model and create the logs."""
         probe_prob = float(probe_prob)
         if not 0.0 <= probe_prob <= 1.0:
             raise ValueError(f"probe_prob must be in [0, 1], got {probe_prob}")
+        probe_hold_s = float(probe_hold_s)
+        if not probe_hold_s >= 0.0:
+            raise ValueError(f"probe_hold_s must be >= 0, got {probe_hold_s}")
+        self.probe_hold_s = probe_hold_s
+        self.probe_unveil_below_aperture = float(probe_unveil_below_aperture)
         probe_types = [str(p) for p in self.as_list(probe_types)]
         unknown = [p for p in probe_types if p not in self.PROBE_CODES]
         if unknown:
@@ -381,6 +409,7 @@ class ActiveSensingTask(UnityTask):
         self._probe_type = ""
         self._probe_threshold = np.nan
         self._probe_fired = False
+        self._probe_above_since = None  # time P(target) went above threshold
         self._probe_nonce = 0  # makes every fired probe_event value unique
 
         # Per-trial logs (appended in set_channel, updated when a probe fires)
@@ -420,19 +449,34 @@ class ActiveSensingTask(UnityTask):
                 )
         return parsed
 
-    def _draw_probe(self):
-        """Per-trial probe draw; called from set_channel at every trial start."""
-        self._probe_armed = bool(np.random.rand() < self.probe_prob)
+    def _conditions_at(self, slit_size):
+        """Probe conditions allowed on a trial with this slit size: no unveil at
+        or above ``probe_unveil_below_aperture``."""
+        if slit_size is None:
+            return list(self.probe_conditions)
+        return [
+            (t, thr)
+            for t, thr in self.probe_conditions
+            if t != "unveil" or float(slit_size) < self.probe_unveil_below_aperture
+        ]
+
+    def _draw_probe(self, slit_size=None):
+        """Per-trial probe draw; called from set_channel at every trial start,
+        once the trial's slit size is drawn. A probe trial draws one condition
+        uniformly among those allowed at ``slit_size`` (``_conditions_at``)."""
+        conditions = self._conditions_at(slit_size)
+        self._probe_armed = bool(np.random.rand() < self.probe_prob) and bool(
+            conditions
+        )
         if self._probe_armed:
-            probe_type, threshold = self.probe_conditions[
-                np.random.randint(len(self.probe_conditions))
-            ]
+            probe_type, threshold = conditions[np.random.randint(len(conditions))]
             self._probe_type = str(probe_type)
             self._probe_threshold = float(threshold)
         else:
             self._probe_type = ""
             self._probe_threshold = np.nan
         self._probe_fired = False
+        self._probe_above_since = None
         if self.dv_model is not None:
             self.dv_model.reset()
         # Clear any probe from the previous trial before Unity starts the episode.
@@ -460,7 +504,8 @@ class ActiveSensingTask(UnityTask):
 
         The DV is evaluated and logged from trial onset to report (``state[4]``
         ITI flag == 0), including while the mouse is still in the start box;
-        the probe cannot fire behind the start box (``_not_behind_start_box``).
+        the probe cannot fire behind the start box (``_not_behind_start_box``)
+        and fires once P(target) has stayed >= threshold for ``probe_hold_s``.
         """
         p_left = np.nan
         pose = np.asarray(pose, dtype=float).reshape(-1)
@@ -473,15 +518,21 @@ class ActiveSensingTask(UnityTask):
             p_left = self.dv_model.update(self.cur_time, pose[0], pose[1], pose[2])
         self.dv_proba_left.append(p_left)
 
-        if (
-            self._probe_armed
-            and not self._probe_fired
-            and np.isfinite(p_left)
-            and self._not_behind_start_box(pose[1])
-        ):
-            p_target = proba_target(p_left, self.object_on_left)
-            if p_target >= self._probe_threshold:
-                self._fire_probe(p_target, pose)
+        if self._probe_armed and not self._probe_fired:
+            above = (
+                np.isfinite(p_left)
+                and self._not_behind_start_box(pose[1])
+                and proba_target(p_left, self.object_on_left) >= self._probe_threshold
+            )
+            if not above:
+                self._probe_above_since = None
+            else:
+                if self._probe_above_since is None:
+                    self._probe_above_since = self.cur_time
+                held = self.cur_time - self._probe_above_since
+                if held >= self.probe_hold_s - 1e-9:  # float tolerance
+                    p_target = proba_target(p_left, self.object_on_left)
+                    self._fire_probe(p_target, pose)
         return p_left
 
     def _not_behind_start_box(self, z_unity):
@@ -646,7 +697,7 @@ class ActiveSensingTask(UnityTask):
         self.trial_reward_size.append(self.reward_size)
         self.trial_prob_obj_on_left.append(self.prob_obj_on_left)
 
-        self._draw_probe()
+        self._draw_probe(this_slit_size)
 
     def get_action(self):
         """
@@ -838,6 +889,8 @@ class ActiveSensingTask(UnityTask):
         data_dict["probe_types_param"] = np.array(self.probe_types)
         data_dict["probe_thresholds_param"] = dict(self.probe_thresholds)
         data_dict["probe_conditions_param"] = list(self.probe_conditions)
+        data_dict["probe_hold_s"] = self.probe_hold_s
+        data_dict["probe_unveil_below_aperture"] = self.probe_unveil_below_aperture
         data_dict["dv_model_path"] = self.dv_model_path
         data_dict["dv_proba_left"] = np.array(self.dv_proba_left, dtype=float)
         data_dict["trial_object_on_left"] = np.array(

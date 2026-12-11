@@ -199,8 +199,12 @@ class TestTrainingAndExport:
         assert ((fr >= 0) & (fr <= 1)).all()
         assert (np.diff(fr) <= 0).all()  # higher threshold, fewer trials
         row = reach.iloc[0]
+        probe = dv_eval.load_probe_config()
         assert row["expected_probes_per_condition"] == pytest.approx(
-            250 * 0.15 * row["frac_trials_reached"] / 3
+            dv_eval.TRIALS_PER_SESSION
+            * probe["probe_prob"]
+            * row["frac_trials_reached"]
+            / len(probe["conditions"])
         )
         assert row["n_sessions"] == 3
 
@@ -288,6 +292,8 @@ def test_probe_config_read_from_rig_yaml(tmp_path):
                 "probe_types": ["switch", "unveil"],
                 "probe_thresholds_switch": [0.55, 0.9],
                 "probe_thresholds_unveil": [0.7],
+                "probe_hold_s": 0.04,
+                "probe_unveil_below_aperture": 9.0,
                 "slit_size": [4.0, 10.0, 2],
             }
         )
@@ -299,6 +305,9 @@ def test_probe_config_read_from_rig_yaml(tmp_path):
     assert probe["conditions"] == (("switch", 0.55), ("switch", 0.9), ("unveil", 0.7))
     assert probe["thresholds"] == (0.55, 0.7, 0.9)
     assert probe["probe_prob"] == 0.2
+    assert probe["hold_s"] == 0.04
+    assert dv_eval.conditions_at(probe, 3.0) == list(probe["conditions"])
+    assert dv_eval.conditions_at(probe, 9.0) == [("switch", 0.55), ("switch", 0.9)]
     assert probe["apertures"] == (3.0, 6.0, 9.0)
     with pytest.raises(FileNotFoundError):
         dv_eval.load_probe_config("missing", tmp_path)
@@ -356,6 +365,32 @@ def test_start_box_gate():
     assert list(reach["frac_trials_reached"]) == [0.5, 0.5]
     assert list(reach["median_y_at_crossing"]) == [-20.25, 10.0]
     assert dv_eval.add_trigger_gate(cv, None)["can_fire"].all()
+
+
+def test_trigger_hold_matches_rig_rule():
+    # one trial, 20 ms samples: P(target) above 0.7 for 2 samples, a dip, then 3
+    p = [0.8, 0.8, 0.6, 0.75, 0.72, 0.9, 0.95]
+    cv = pd.DataFrame(
+        {
+            "dataset": "a",
+            "trial": 1,
+            "time_elapsed": 0.02 * np.arange(len(p)),
+            "y": 0.0,
+            "proba_target": p,
+        }
+    )
+    first = lambda c: np.flatnonzero(dv_eval.trigger_samples(c, 0.7))[0]  # noqa: E731
+    assert first(dv_eval.add_trigger_gate(cv, None, 0.0)) == 0
+    assert first(dv_eval.add_trigger_gate(cv, None, 0.02)) == 1
+    assert first(dv_eval.add_trigger_gate(cv, None, 0.04)) == 5  # as the rig test
+    # rows out of time order give the same samples
+    shuffled = dv_eval.add_trigger_gate(cv.sample(frac=1, random_state=0), None, 0.04)
+    assert dv_eval.trigger_samples(shuffled, 0.7).sort_index().tolist() == (
+        dv_eval.trigger_samples(dv_eval.add_trigger_gate(cv, None, 0.04), 0.7).tolist()
+    )
+    # trial_events uses the same rule
+    held = dv_eval._held(cv["time_elapsed"].to_numpy(), np.array(p) >= 0.7, 0.04)
+    assert np.flatnonzero(held)[0] == 5
 
 
 def test_interpolation_inverse():
@@ -642,17 +677,17 @@ def test_report_panels_and_stats(tmp_path, capsys):
     assert data["other_side"]["value"].between(0, 1).all()
     budget = data["budget"]
     assert set(budget["rate"]) == {0.10, probe["probe_prob"]}
+    assert set(budget["aperture"]) == set(probe["apertures"])
+    # no unveil at or above probe_unveil_below_aperture
+    unveil = budget[budget["type"] == "unveil"]
+    assert (unveil["aperture"] < probe["unveil_below_aperture"]).all()
     j = data["events_j"]
-    assert set(budget["threshold"]) == set(data["thresholds"])
     for _, row in budget.iterrows():
         g = j[j["dataset"] == row["dataset"]]
         reach = g[f"t_{row['threshold']}"].notna().mean()
-        assert row["per_session"] == pytest.approx(
-            250 * row["rate"] * reach / len(probe["conditions"])
-        )
-        assert row["per_aperture"] == pytest.approx(
-            row["per_session"] / len(probe["apertures"])
-        )
+        allowed = dv_eval.conditions_at(probe, row["aperture"])
+        expected = 250 / len(probe["apertures"]) * row["rate"] * reach / len(allowed)
+        assert row["per_aperture"] == pytest.approx(expected)
     # redraw from the saved data
     saved = pd.read_pickle(tmp_path / "report_data.pkl")
     dv_eval.plot_report(saved, tmp_path / "redraw")

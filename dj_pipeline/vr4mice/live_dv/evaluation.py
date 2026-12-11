@@ -77,8 +77,10 @@ def load_probe_config(
 
     Returns:
         ``conditions`` ((type, threshold) pairs, in the rig's draw order),
-        ``thresholds`` (sorted unique), ``probe_prob`` and ``apertures`` (the
-        task's slit sizes, ``[min, max, n]`` expanded like the rig).
+        ``thresholds`` (sorted unique), ``probe_prob``, ``hold_s`` (how long
+        P(target) must stay above threshold) and ``apertures`` (the task's slit
+        sizes, ``[min, max, n]`` expanded like the rig) and
+        ``unveil_below_aperture`` (no unveil at or above it, ``conditions_at``).
     """
     import yaml
 
@@ -103,8 +105,21 @@ def load_probe_config(
         "conditions": conditions,
         "thresholds": tuple(sorted({thr for _, thr in conditions})),
         "probe_prob": float(params["probe_prob"]),
+        "hold_s": float(params["probe_hold_s"]),
+        "unveil_below_aperture": float(params["probe_unveil_below_aperture"]),
         "apertures": tuple(round(float(a), 2) for a in slits),
     }
+
+
+def conditions_at(probe: Dict[str, object], aperture: float) -> list:
+    """Probe conditions drawn on a trial with this slit size, as the rig
+    (``ActiveSensingTask._conditions_at``): no unveil at or above
+    ``unveil_below_aperture``."""
+    return [
+        (t, thr)
+        for t, thr in probe["conditions"]
+        if t != "unveil" or float(aperture) < probe["unveil_below_aperture"]
+    ]
 
 
 def start_box_back_y(
@@ -146,23 +161,48 @@ def report_box_centers(
     return out
 
 
-def add_trigger_gate(cv: pd.DataFrame, min_y: Optional[float]) -> pd.DataFrame:
-    """``can_fire``: the sample is not behind the start box (``y >= min_y``), as on
-    the rig.
+def add_trigger_gate(
+    cv: pd.DataFrame, min_y: Optional[float], hold_s: float = 0.0
+) -> pd.DataFrame:
+    """Trigger rules of the rig, used by every simulated trigger below.
 
-    ``min_y=None`` disables the gate (every sample can fire).
+    ``can_fire``: the sample is not behind the start box (``y >= min_y``;
+    ``None`` disables the gate). ``trigger_hold_s``: P(target) must stay >=
+    threshold (and allowed) for this long before the probe fires
+    (``probe_hold_s`` in the rig YAML).
     """
     out = cv.copy()
     out["can_fire"] = True if min_y is None else out["y"] >= min_y
+    out["trigger_hold_s"] = float(hold_s)
     return out
 
 
+def _held(time: np.ndarray, ok: np.ndarray, hold_s: float) -> np.ndarray:
+    """``ok`` samples that have been ``ok`` without a break for >= ``hold_s``
+    (samples of one trial, in time order), as the rig fires."""
+    ok = np.asarray(ok, bool)
+    starts = ok & ~np.r_[False, ok[:-1]]
+    run_start = np.maximum.accumulate(np.where(starts, time, -np.inf))
+    return ok & (time - run_start >= hold_s - 1e-9)
+
+
 def trigger_samples(cv: pd.DataFrame, threshold: float) -> pd.Series:
-    """Samples where the probe would fire: P(target) >= threshold and allowed."""
+    """Samples where the probe could fire: P(target) >= threshold, allowed
+    (``can_fire``) and held for ``trigger_hold_s`` (``add_trigger_gate``); the
+    probe fires on the first of them in each trial."""
     hit = cv["proba_target"] >= threshold
     if "can_fire" in cv.columns:
         hit &= cv["can_fire"].astype(bool)
-    return hit
+    hold = float(cv["trigger_hold_s"].iloc[0]) if "trigger_hold_s" in cv else 0.0
+    if hold <= 0 or not len(cv):
+        return hit
+    c = cv.sort_values(["dataset", "trial", "time_elapsed"])
+    h = hit.loc[c.index]
+    keys = [c["dataset"], c["trial"]]
+    prev = h.groupby(keys).shift(fill_value=False).astype(bool)
+    run_start = c["time_elapsed"].where(h & ~prev, -np.inf).groupby(keys).cummax()
+    held = h & (c["time_elapsed"] - run_start >= hold - 1e-9)
+    return held.reindex(cv.index)
 
 
 def accuracy_by_y(cv: pd.DataFrame, bin_width: float = 4.0) -> pd.DataFrame:
@@ -195,7 +235,9 @@ def threshold_reach_table(
     the start box if ``cv`` has ``can_fire``, see ``add_trigger_gate``) is the
     simulated probe onset; there is no fallback, so trials that never reach it
     are lost. ``expected_probes_per_condition`` is per session, with probe
-    trials split uniformly over ``n_conditions`` (type, threshold) conditions.
+    trials split uniformly over ``n_conditions`` (type, threshold) conditions
+    (pooled over apertures; the per-aperture rule, no unveil at the widest
+    aperture, is in the report's ``probe_budget``).
     ``None`` arguments are read from the probe task (``load_probe_config``).
     """
     if thresholds is None or probe_prob is None or n_conditions is None:
@@ -1071,9 +1113,10 @@ def evaluate(
     thresholds = probe["thresholds"] if thresholds is None else thresholds
     probe_prob = probe["probe_prob"] if probe_prob is None else probe_prob
     cv = add_trial_columns(cv)
+    cv = add_trigger_gate(cv, min_y, probe["hold_s"])
     if min_y is not None:
-        cv = add_trigger_gate(cv, min_y)
         print(f"Simulated probes cannot fire behind the start box (y < {min_y:.2f})")
+    print(f"Simulated probes fire once P(target) held for {probe['hold_s']:g} s")
     thresholds = list(thresholds)
     per_session = session_summary(cv)
     reach = reach_per_session(cv, thresholds)
@@ -1198,9 +1241,9 @@ def trial_events(
     """Per trial: onset, report, and the state at each trigger.
 
     ``cv`` needs the held-out ``proba_left`` / ``proba_target`` and the gate
-    (``can_fire``, ``add_trigger_gate``). For each threshold the
-    trigger is the first allowed sample with P(target) >= threshold (as on the
-    rig). After it, ``reversal`` means P(target) later falls below 0.5 and
+    (``can_fire``, ``trigger_hold_s``: ``add_trigger_gate``). For each
+    threshold the trigger is the first allowed sample where P(target) has been
+    >= threshold for ``trigger_hold_s`` (as on the rig). After it, ``reversal`` means P(target) later falls below 0.5 and
     ``other_side`` that the mouse reports the distractor side (as the trigger
     only fires toward the target, this is a change of mind relative to the DV).
     """
@@ -1215,6 +1258,7 @@ def trial_events(
         allowed = (
             t["can_fire"].to_numpy(bool) if "can_fire" in t else np.ones(len(t), bool)
         )
+        hold = float(t["trigger_hold_s"].iloc[0]) if "trigger_hold_s" in t else 0.0
         chose_left = bool(t["trial_left_choice"].iloc[0])
         reward = np.array(centers["left" if chose_left else "right"])
         dx, dy = x - _lagged(x, lag), y - _lagged(y, lag)
@@ -1241,10 +1285,10 @@ def trial_events(
             "t_end": time[-1],
             "angle_end": np.nanmedian(angle[-lag:]) if len(angle) else np.nan,
         }
-        ungated = np.flatnonzero(p_target >= thresholds[0])
+        ungated = np.flatnonzero(_held(time, p_target >= thresholds[0], hold))
         row["y_first_ungated"] = y[ungated[0]] if ungated.size else np.nan
         for thr in thresholds:
-            k = np.flatnonzero((p_target >= thr) & allowed)
+            k = np.flatnonzero(_held(time, (p_target >= thr) & allowed, hold))
             if k.size:
                 k = k[0]
                 row[f"t_{thr}"] = time[k]
@@ -1479,7 +1523,7 @@ def panel_trigger_y(ax, data):
     ax.set_xticklabels(["J-shaped", "wandering"])
     ax.set_yticks([-27, 0, 27])
     ax.set_ylim(-27, 27)
-    return None, f"y at first P(target) ≥ {data['thr']:.1f}"
+    return None, f"y at first P(target) ≥ {data['thr']:g}"
 
 
 def _threshold_panel(ax, data, key, value, extra_handles=(), scale=1.0):
@@ -1563,15 +1607,29 @@ def panel_change_of_mind(ax, data):
     return "Threshold", "Change of mind (%)"
 
 
+def _budget_columns(b):
+    """(condition, aperture) pairs of the budget, in the task's order."""
+    return list(dict.fromkeys(zip(b["condition"], b["aperture"])))
+
+
 def panel_budget(ax, data):
     b = data["budget"]
-    th = sorted(b["threshold"].unique())
+    columns = _budget_columns(b)
     rates = sorted(b["rate"].unique())
+    events = data["events_j"]
+    probe = data["probe"]
+    colors = _aperture_colors(data.get("apertures") or [])
     rng = np.random.default_rng(0)
-    for i, thr in enumerate(th):
+    top = 4.0
+    for i, (cond, a) in enumerate(columns):
+        thr = float(cond.split()[1])
+        n_allowed = len(conditions_at(probe, a))
+        # that aperture's own reach, pooled over sessions
+        g = events[events["aperture"] == a]
         for k, rate in enumerate(rates):
             pos = i + (k - (len(rates) - 1) / 2) * 0.35
-            v = b.loc[(b["threshold"] == thr) & (b["rate"] == rate), "per_aperture"]
+            sel = (b["condition"] == cond) & (b["aperture"] == a) & (b["rate"] == rate)
+            v = b.loc[sel, "per_aperture"]
             ax.scatter(
                 pos + rng.uniform(-0.08, 0.08, len(v)),
                 v,
@@ -1586,33 +1644,30 @@ def panel_budget(ax, data):
                 color=RATE_COLOR.get(rate, "black"),
                 lw=3,
             )
-    # per probe-task aperture: that aperture's own reach (pooled over sessions)
-    events = data["events_j"]
-    all_colors = _aperture_colors(data.get("apertures") or [])
-    probe_apertures = data["probe_apertures"]
-    ap_colors = {a: c for a, c in all_colors.items() if a in probe_apertures}
-    n_ap = len(probe_apertures)
-    ap_top = 0.0
-    for k, rate in enumerate(rates):
-        positions = [i + (k - (len(rates) - 1) / 2) * 0.35 for i in range(len(th))]
-        by_ap = {}
-        for a in ap_colors:
-            g = events[events["aperture"] == a]
-            by_ap[a] = [
-                [
+            if len(g) and a in colors:
+                pooled = (
                     TRIALS_PER_SESSION
+                    / len(probe["apertures"])
                     * rate
-                    * g[f"t_{t}"].notna().mean()
-                    / data["n_conditions"]
-                    / n_ap
-                ]
-                for t in th
-            ]
-            ap_top = max(ap_top, np.nanmax(by_ap[a]))
-        _aperture_medians(ax, positions, by_ap, ap_colors, spread=0.08)
-    ax.set_xticks(range(len(th)))
-    ax.set_xticklabels([f"{t:g}" for t in th])
-    top = max(4, np.ceil(max(b["per_aperture"].max(), ap_top)))
+                    * g[f"t_{thr}"].notna().mean()
+                    / n_allowed
+                )
+                ax.scatter(
+                    pos + 0.15,
+                    pooled,
+                    marker="D",
+                    s=30,
+                    color=colors[a],
+                    edgecolor="white",
+                    lw=0.5,
+                    zorder=4,
+                    clip_on=False,
+                )
+                top = max(top, pooled)
+            top = max(top, v.max() if len(v) else 0)
+    ax.set_xticks(range(len(columns)))
+    ax.set_xticklabels([f"{c}\n@ {a:g}" for c, a in columns])
+    top = np.ceil(top)
     ax.set_yticks([0, top / 2, top])
     ax.set_ylim(0, top)
     from matplotlib.lines import Line2D
@@ -1623,17 +1678,20 @@ def panel_budget(ax, data):
             for r in rates
         ]
         + [
-            Line2D([], [], color=c, lw=0, marker="D", ms=5, label=f"aperture {a:g}")
-            for a, c in ap_colors.items()
+            Line2D(
+                [], [], color=colors[a], lw=0, marker="D", ms=5, label=f"pooled {a:g}"
+            )
+            for a in probe["apertures"]
+            if a in colors
         ],
-        title=f"Probe rate,\n{data['n_conditions']} conditions",
+        title="Probe rate",
         frameon=False,
         fontsize=TICK_SIZE - 4,
         title_fontsize=TICK_SIZE - 4,
         loc="upper left",
         bbox_to_anchor=(1.02, 1.0),
     )
-    return "Threshold", "Probes / aperture / session"
+    return None, "Probes / aperture / session"
 
 
 PANELS = [
@@ -1664,33 +1722,39 @@ def _mde_proportion(p0: float, n: float) -> float:
 
 def probe_budget(
     events: pd.DataFrame,
-    thresholds,
+    probe: Dict[str, object],
     rates,
-    n_conditions: int,
-    n_apertures: int,
     trials_per_session: int = TRIALS_PER_SESSION,
 ) -> pd.DataFrame:
-    """Expected probes per session for one (type, threshold) condition at each
-    threshold, when the probe trials are split over ``n_conditions``: each
-    session's own reach rate, trials split over the ``n_apertures`` of the
-    probe task (dual occluders: 4.3 and 12)."""
+    """Expected probes per session for each condition and probe-task aperture.
+
+    Trials are split evenly over the task's apertures; a probe trial at
+    aperture ``a`` draws among ``conditions_at(probe, a)`` (no unveil at the
+    widest), so a condition gets ``rate / n_allowed(a)`` of the trials at ``a``
+    that reach its threshold. Each session's own reach rate; ``controls`` are
+    the non-probe trials reaching the same threshold at that aperture.
+    """
+    apertures = probe["apertures"]
     rows = []
     for dataset, g in events.groupby("dataset"):
-        n_ap = n_apertures
-        for thr in thresholds:
-            reach = g[f"t_{thr}"].notna().mean()
-            for rate in rates:
-                per_session = trials_per_session * rate * reach / n_conditions
-                rows.append(
-                    {
-                        "dataset": dataset,
-                        "threshold": thr,
-                        "rate": rate,
-                        "per_session": per_session,
-                        "per_aperture": per_session / n_ap,
-                        "controls_per_session": trials_per_session * (1 - rate) * reach,
-                    }
-                )
+        for a in apertures:
+            allowed = conditions_at(probe, a)
+            for probe_type, thr in allowed:
+                reach = g[f"t_{thr}"].notna().mean()
+                trials = trials_per_session / len(apertures)
+                for rate in rates:
+                    rows.append(
+                        {
+                            "dataset": dataset,
+                            "condition": f"{probe_type} {thr:g}",
+                            "type": probe_type,
+                            "threshold": thr,
+                            "aperture": a,
+                            "rate": rate,
+                            "per_aperture": trials * rate * reach / len(allowed),
+                            "controls_per_aperture": trials * (1 - rate) * reach,
+                        }
+                    )
     return pd.DataFrame(rows)
 
 
@@ -1769,41 +1833,41 @@ def print_stats(data):
     )
 
     b = data["budget"]
-    print("\n[report10_probe_budget] per session (median over sessions):")
-    summary = (
-        b.groupby(["threshold", "rate"])[
-            ["per_session", "per_aperture", "controls_per_session"]
-        ]
-        .median()
-        .round(1)
+    print(
+        "\n[report10_probe_budget] per session and aperture (median over sessions), "
+        f"no unveil at aperture >= {data['probe']['unveil_below_aperture']:g}:"
     )
-    print(summary.to_string())
+    keys = ["condition", "aperture", "rate"]
+    summary = b.groupby(keys, sort=False)[["per_aperture", "controls_per_aperture"]]
+    print(summary.median().round(1).to_string())
     print("  minimal detectable effects after S sessions (5 % two-sided, 80 % power,")
     print("  against the matched controls, i.e. non-probe trials crossing the same")
-    print("  threshold, which are ~5-9x more numerous):")
+    print("  threshold at the same aperture):")
     rows = []
-    for thr, g in b.groupby("threshold"):
-        fired = j[j[f"t_{thr}"].notna()]
+    for (cond, a, rate), g in b.groupby(keys, sort=False):
+        thr = float(cond.split()[1])
+        at_a = j[j["aperture"] == a] if (j["aperture"] == a).any() else j
+        fired = at_a[at_a[f"t_{thr}"].notna()]
         p0 = fired[f"other_side_{thr}"].mean()
         sd_ms = 1000 * (fired["t_end"] - fired[f"t_{thr}"]).std()
-        for rate, gg in g.groupby("rate"):
-            per_ap = gg["per_aperture"].median()
-            for s in (5, 10, 20):
-                n = per_ap * s
-                rows.append(
-                    {
-                        "threshold": thr,
-                        "rate": rate,
-                        "sessions": s,
-                        "probes/aperture": n,
-                        "control: other side": p0,
-                        "detectable other side": _mde_proportion(p0, n),
-                        "time-to-report SD ms": sd_ms,
-                        "detectable change ms": (
-                            (Z_ALPHA + Z_POWER) * sd_ms / np.sqrt(n) if n else np.nan
-                        ),
-                    }
-                )
+        per_ap = g["per_aperture"].median()
+        for n_sessions in (5, 10, 20):
+            n = per_ap * n_sessions
+            rows.append(
+                {
+                    "condition": cond,
+                    "aperture": a,
+                    "rate": rate,
+                    "sessions": n_sessions,
+                    "probes": n,
+                    "control: other side": p0,
+                    "detectable other side": _mde_proportion(p0, n),
+                    "time-to-report SD ms": sd_ms,
+                    "detectable change ms": (
+                        (Z_ALPHA + Z_POWER) * sd_ms / np.sqrt(n) if n else np.nan
+                    ),
+                }
+            )
     print(pd.DataFrame(rows).round(3).to_string(index=False))
 
 
@@ -1861,7 +1925,8 @@ def make_report(
         variants = heldout_variants(df, cv_main, velocity_window_s)
     main_key = next(iter(variants))
     gated = {
-        k: add_trigger_gate(add_trial_columns(v), back_y) for k, v in variants.items()
+        k: add_trigger_gate(add_trial_columns(v), back_y, probe["hold_s"])
+        for k, v in variants.items()
     }
 
     # 1. training trials: deployed (J-shaped) vs all trials, same window
@@ -1940,8 +2005,6 @@ def make_report(
         "back_y": back_y,
         "front_y": front_y,
         "thresholds": thresholds,
-        "n_conditions": len(conditions),
-        "probe_apertures": probe["apertures"],
         "probe_task": probe_task,
         "from_onset": per_session(events_j, "from_onset", thresholds),
         "angle": per_session(events_j, "angle", thresholds),
@@ -1949,15 +2012,19 @@ def make_report(
         "to_report": per_session(events_j, "to_report", thresholds),
         "other_side": per_session(events_j, "other_side", thresholds),
         "angle_end": float(events_j.groupby("dataset")["angle_end"].median().median()),
-        "budget": probe_budget(
-            events_j, thresholds, probe_rates, len(conditions), len(probe["apertures"])
-        ),
+        "budget": probe_budget(events_j, probe, probe_rates),
+        "probe": probe,
     }
     print_stats(data)
     outdir.mkdir(parents=True, exist_ok=True)
     pd.to_pickle(data, outdir / "report_data.pkl")
     plot_report(data, outdir)
     return data
+
+
+def _xrotation(xlabel, data) -> int:
+    """Rotate threshold tick labels when there are too many to fit flat."""
+    return 45 if xlabel == "Threshold" and len(data["thresholds"]) > 5 else 0
 
 
 def plot_report(data: Dict[str, object], outdir) -> None:
@@ -1967,7 +2034,7 @@ def plot_report(data: Dict[str, object], outdir) -> None:
     for name, panel, size in PANELS:
         fig, ax = new_panel(size=size)
         xlabel, ylabel = panel(ax, data)
-        style_axes(ax, xlabel, ylabel)
+        style_axes(ax, xlabel, ylabel, xrotation=_xrotation(xlabel, data))
         save_panel(fig, name, outdir)
 
     ncols = 4
@@ -1977,7 +2044,7 @@ def plot_report(data: Dict[str, object], outdir) -> None:
         ax.set_visible(False)
     for ax, (name, panel, _) in zip(axes.flat, PANELS):
         xlabel, ylabel = panel(ax, data)
-        style_axes(ax, xlabel, ylabel)
+        style_axes(ax, xlabel, ylabel, xrotation=_xrotation(xlabel, data))
         ax.set_title(name.split("_", 1)[1].replace("_", " "), fontsize=LABEL_SIZE)
     fig.tight_layout(w_pad=6, h_pad=4)
     save_panel(fig, "overview_live_dv_report", outdir)
