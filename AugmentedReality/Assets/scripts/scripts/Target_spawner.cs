@@ -16,6 +16,7 @@ public class Target_spawner : MonoBehaviour
     public float target_rotation = 0f;
     [System.NonSerialized] public GameObject Ri_wall;
     [System.NonSerialized] public GameObject Le_wall;
+    [System.NonSerialized] public GameObject M_wall;
     public GameObject occluding_wall;
     public GameObject middle_occluding_wall;
     public float probGreenLeft;
@@ -71,6 +72,8 @@ public class Target_spawner : MonoBehaviour
         hslitSize =  slitSize/2;
         if (Le_wall != null) { Destroy(Le_wall); Le_wall = null; }
         if (Ri_wall != null) { Destroy(Ri_wall); Ri_wall = null; }
+        // Re-show the central wall if a probe hid it on the previous trial.
+        if (M_wall != null) { M_wall.SetActive(true); }
         if (occlusion_type == 0f) return;
         occlusion_slit();
         //Ri_wall.transform.position.x = +5f + hslitSize;
@@ -80,7 +83,7 @@ public class Target_spawner : MonoBehaviour
 	void middle_occlusion()
 	{
 		Vector3 middle_wall_pos = new Vector3(0, wall_height, slitDepth / 2);
-		GameObject M_wall = Instantiate(middle_occluding_wall, Lwall_pos, transform.rotation * Quaternion.Euler(0f, 90f, 0f), this.transform.GetChild(0).transform);
+		M_wall = Instantiate(middle_occluding_wall, Lwall_pos, transform.rotation * Quaternion.Euler(0f, 90f, 0f), this.transform.GetChild(0).transform);
 		M_wall.name = "M_wall";
 		M_wall.transform.localScale += new Vector3(slitDepth - 1f, wall_height, slitSize);
 	}
@@ -156,6 +159,45 @@ public class Target_spawner : MonoBehaviour
 		gt.transform.localScale = new Vector3(target_size, target_size, target_size);
 
 		gt.name = "green_target";
+	}
+
+	// Closed-loop probe "switch": swap the target and distractor sides mid-trial.
+	// The rewarded side follows the target (green_on_left is what
+	// Mouse_move.MouseReported checks and what state[5] reports).
+	public void SwapTargetSides()
+	{
+		if (gt == null) { return; }
+		if (bt != null)
+		{
+			Vector3 gPos = gt.transform.position;
+			Quaternion gRot = gt.transform.rotation;
+			gt.transform.SetPositionAndRotation(bt.transform.position, bt.transform.rotation);
+			bt.transform.SetPositionAndRotation(gPos, gRot);
+		}
+		else
+		{
+			// Single-target trials: re-place the target as targetSpawnerGL_1T/GR_1T would.
+			Vector3 p = gt.transform.position;
+			if (green_on_left)
+			{
+				gt.transform.SetPositionAndRotation(new Vector3(+targetsFromMidline, p.y, p.z), transform.rotation * Quaternion.Euler(90f, target_rotation, -90f));
+			}
+			else
+			{
+				gt.transform.SetPositionAndRotation(new Vector3(-targetsFromMidline, p.y, p.z), transform.rotation * Quaternion.Euler(90f, -target_rotation, 90f));
+			}
+		}
+		green_on_left = !green_on_left;
+	}
+
+	// Closed-loop probe "unveil": remove the occluder walls mid-trial.
+	// Slit walls are rebuilt by walls_reset() on the next episode; the central
+	// wall is only hidden and re-shown by walls_reset().
+	public void RemoveOccluder()
+	{
+		if (Le_wall != null) { Destroy(Le_wall); Le_wall = null; }
+		if (Ri_wall != null) { Destroy(Ri_wall); Ri_wall = null; }
+		if (M_wall != null) { M_wall.SetActive(false); }
 	}
 
 	public void targetSelection()

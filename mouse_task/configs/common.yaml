@@ -55,3 +55,13 @@ grey_screen_active: 0.0     # 0 = no grey ITI screen, 1 = grey screen
 # --- Trial initiation ------------------------------------------------------
 start_box_delay: 0.25       # time below velocity threshold required in start box
 velocity_threshold: 10.0    # max speed in start box to initiate a trial
+
+# --- Closed-loop probe trials (off by default; see mouse_task/live_dv.py) ----
+probe_prob: 0.0                   # fraction of probe trials (0 = no probes); set in *_probe.yaml tasks
+probe_types: ["switch", "unveil"] # switch = swap target/distractor sides, unveil = remove occluder
+probe_thresholds_switch: [0.75]  # P(choosing the current target) to fire a switch: before / after the decision
+probe_thresholds_unveil: [0.65]        # P(target) to fire an unveil: early enough to bring information
+probe_unveil_below_aperture: 12.0 # unveil only on trials with slit_size below this (no unveil at 12, the widest of the probe tasks): those probe trials are switches
+probe_hold_s: 0.02                # P(target) must stay >= threshold this long before firing (0.02 s = 2 samples at 20 ms; 0 = first sample)
+# each probe trial draws one (type, threshold) condition uniformly among all of them
+dv_model_path: "models/live_dv.npz"  # DV model; relative paths are from mouse_task/. Loaded only if probe_prob > 0

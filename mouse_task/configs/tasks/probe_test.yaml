@@ -1,0 +1,17 @@
+class_name: ProbeTestTask
+description: |
+  Rig test of the closed-loop probes: same as mouse_discrim_occluders_probe,
+  but every trial is a probe trial (probe_prob 1.0), so the switch and unveil
+  can be checked on screen without waiting for the 15 % of the real task.
+  Not for data collection: its own session_label keeps these sessions apart.
+
+# Only the parameters that differ from configs/common.yaml.
+params:
+  session_label:
+  - ar_discrim_occluders_probe_test
+  slit_size:
+  - 4.3
+  - 12.0
+  - 2
+  occlusion_type: 1.0
+  probe_prob: 1.0  # probe types, thresholds and model path from common.yaml
