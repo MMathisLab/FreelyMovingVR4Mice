@@ -313,6 +313,16 @@ if __name__ == "__main__":
             inputs_videos.FrameVisibility().key_source,
             logger=logger,
         )
+        populate_pending(
+            inputs_videos.MouseVisionSamples,
+            inputs_videos.MouseVisionSamples().key_source,
+            logger=logger,
+        )
+        populate_pending(
+            inputs_videos.ObjectGeometry,
+            inputs_videos.ObjectGeometry().key_source,
+            logger=logger,
+        )
 
     elif args.mode == "decision":
         from vr4mice.schema import decision

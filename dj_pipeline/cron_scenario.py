@@ -487,6 +487,22 @@ def main():
                     logger=logger,
                 ),
             )
+            run_step(
+                "inputs_videos.MouseVisionSamples.populate",
+                lambda: populate_pending(
+                    inputs_videos.MouseVisionSamples,
+                    inputs_videos.MouseVisionSamples().key_source,
+                    logger=logger,
+                ),
+            )
+            run_step(
+                "inputs_videos.ObjectGeometry.populate",
+                lambda: populate_pending(
+                    inputs_videos.ObjectGeometry,
+                    inputs_videos.ObjectGeometry().key_source,
+                    logger=logger,
+                ),
+            )
 
             if check_folder_existence and fetch_data:
                 run_step(

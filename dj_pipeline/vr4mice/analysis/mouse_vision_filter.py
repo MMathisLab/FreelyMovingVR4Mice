@@ -673,8 +673,8 @@ def describe_samples(
             the RGB panels in that order.
         frame_ids: Frame on screen per sample; -1 skips the sample (NaN).
         eyes: Eye position per sample (mm, see ``rig_eye_position``).
-        headings: Heading per sample (deg, ``OfflineKinematics.heading_dir``
-            convention: 0 toward the screen, positive to the left).
+        headings: Absolute head direction per sample (deg, body heading plus
+            head angle, zero toward the screen and positive to the left).
         segment, object_labels: See ``measure_sample``.
         screen: Panel geometry; its pixel size must match the panels.
         calib, params: Filter configuration (defaults when None).

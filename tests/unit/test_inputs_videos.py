@@ -1853,7 +1853,7 @@ class TestMouseVisionSamples:
         )
         # Four samples: the 2nd has no frame, the 4th still shows the ITI.
         # Trial 1 is J-shaped, trial 2 a change of mind; trial 2's stored
-        # heading is 5 deg off the circular one used for the gaze
+        # body heading is 5 deg off its circular interpolation
         poses = pd.DataFrame(
             {
                 "trial": [1, 1, 2, 2],
@@ -1861,8 +1861,9 @@ class TestMouseVisionSamples:
                 "step_time": [1.0, 1.1, 5.0, 5.1],
                 "x": [0.0, 0.0, 5.0, 5.0],
                 "y": [7.0, 7.0, 17.0, 17.0],
-                "heading_dir": [0.0, 0.0, 30.0, 30.0],
-                "stored_heading_dir": [0.0, 0.0, 25.0, 25.0],
+                "heading_dir": [0.0] * 4,
+                "head_direction_deg": [0.0, 0.0, 30.0, 30.0],
+                "stored_heading_dir": [0.0, 0.0, -5.0, -5.0],
                 "j_shaped": [True, True, False, False],
             }
         )
@@ -1921,7 +1922,8 @@ class TestMouseVisionSamples:
         # the heading (30 deg to the mouse's left)
         assert d["eye_distance_mm"].tolist() == [200, 200, 100, 100]
         assert d["eye_x_mm"].tolist() == [0, 0, 50, 50]
-        assert d["heading_dir"].tolist() == [0, 0, 30, 30]
+        assert d["heading_dir"].tolist() == [0, 0, 0, 0]
+        assert d["head_direction_deg"].tolist() == [0, 0, 30, 30]
         assert d["heading_correction_deg"].tolist() == [0, 0, 5, 5]
         assert d["j_shaped"].tolist() == [True, True, False, False]
         expected = mv.measure_sample(
@@ -1965,7 +1967,7 @@ class TestObjectGeometry:
 
     KEY = {"dataset": "synthetic_session"}  # a label only
 
-    def _compute(self, video_schema, monkeypatch, gui=None):
+    def _compute(self, video_schema, monkeypatch, gui=None, metadata=None):
         import object_geometry
 
         monkeypatch.setitem(
@@ -2004,7 +2006,8 @@ class TestObjectGeometry:
             "step_time": np.array([1.0, 1.1, 1.2, 5.0, 5.1, 5.2]),
             "eye_x_mm": np.array([-120.0] * 5 + [np.nan]),
             "eye_distance_mm": np.array([270.0] * 5 + [np.nan]),
-            "heading_dir": np.array([0.0, 0.0, 90.0, 0.0, 0.0, np.nan]),
+            "heading_dir": np.zeros(6),
+            "head_direction_deg": np.array([0.0, 0.0, 90.0, 0.0, 0.0, np.nan]),
             "j_shaped": np.array([True] * 3 + [False] * 3),
         }
         parent = {"descriptors": samples, "params": {"screen_y_cm": 27.0}}
@@ -2022,6 +2025,7 @@ class TestObjectGeometry:
                 "slit_size": [4.3, 12.0, 8.0],
                 "target_distance": ["3", "3", "3"],  # stored as text
                 "trial_slit_depth": [0.2, 0.2, 0.2],
+                **(metadata or {}),
             }
         )
         tables.GuiParams = _Rows(
@@ -2087,13 +2091,58 @@ class TestObjectGeometry:
             "target_left",
         }
 
+    @pytest.mark.parametrize("distance_field", ["target_distance", "targets_z_pos"])
+    def test_recorded_settings_position_objects_in_each_trial(
+        self, video_schema, monkeypatch, distance_field
+    ):
+        row = self._compute(
+            video_schema,
+            monkeypatch,
+            metadata={
+                "target_distance": None,
+                "target_from_midline": [4, 2, 4],
+                distance_field: [3, 5, 3],
+            },
+            gui={"target_spread_param": [9, 8], "target_distance_param": [1, 2]},
+        )
+        d = row["descriptors"]
+        # Trial 1 is straight ahead. For trial 2 the left object moves
+        # 6 cm right and 13.5 cm farther from the same pose.
+        assert d["left_object_distance_cm"][0] == pytest.approx(60.75)
+        assert d["left_object_distance_cm"][3] == pytest.approx(np.hypot(6, 74.25))
+        assert d["left_object_bearing_deg"][3] == pytest.approx(
+            np.rad2deg(np.arctan2(6, 74.25))
+        )
+        assert row["params"]["object_spread_unity"] == [2, 4]
+        assert distance_field in row["params"]["sources"]["objects"]
+
+    @pytest.mark.parametrize("field", ["target_spread_param", "target_distance_param"])
+    def test_varying_epoch_settings_require_trial_records(
+        self, video_schema, monkeypatch, field
+    ):
+        gui = {"target_spread_param": 4, "target_distance_param": 3, field: [1, 2]}
+        with pytest.raises(ValueError, match=field):
+            self._compute(video_schema, monkeypatch, gui, {"target_distance": None})
+
+    def test_constant_epoch_settings_work_without_trial_records(
+        self, video_schema, monkeypatch
+    ):
+        row = self._compute(
+            video_schema,
+            monkeypatch,
+            gui={"target_spread_param": [4, 4], "target_distance_param": [3, 3]},
+            metadata={"target_distance": None},
+        )
+        assert row["descriptors"]["left_object_distance_cm"][3] == pytest.approx(60.75)
+        assert "GuiParams.target_distance_param" in row["params"]["sources"]["objects"]
+
     def test_stale_parent_waits_instead_of_failing(self, video_schema, monkeypatch):
-        # A MouseVisionSamples row from before the change-of-mind samples
+        # A MouseVisionSamples row from before absolute head direction
         failures, inserted = [], []
         monkeypatch.setattr(
             video_schema.MouseVisionSamples,
             "fetch1",
-            lambda attribute: {"trial": np.array([1])},
+            lambda attribute: {"trial": np.array([1]), "j_shaped": np.array([True])},
             raising=False,
         )
         monkeypatch.setattr(

@@ -53,7 +53,15 @@ transformer = {
     # Grey_screen_active : #skip (@tom) => use the grey_screen_active value only
 }
 
+
+def get_target_spread(raw_data, key, transformer, **kwargs):
+    """Recorded trial spreads, called targetsFromMidline in older files."""
+    spread = raw_data.get("trial_target_spread")
+    return spread if spread is not None else raw_data.get(transformer[key])
+
+
 local_def = {
+    "target_from_midline": get_target_spread,
     "state": no_value,  # empty value
     "x_pos": get_state,
     "z_pos": get_state,

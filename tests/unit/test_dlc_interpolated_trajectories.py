@@ -447,6 +447,26 @@ class TestInterpolatedErrorPaths:
 
         return key, failed_session_row
 
+    def test_writer_stores_empty_columns_when_no_j_shaped_trials_are_retained(
+        self, interp_module, trial_set_utils, monkeypatch
+    ):
+        key, failed_session_row = self._setup_base_analysis(interp_module)
+        rows = _session_rows()
+        table = _AlwaysMissingTable()
+        table.load_inputs = MagicMock(
+            return_value=(rows.loc[rows.trial != 1].copy(), None)
+        )
+        monkeypatch.setitem(sys.modules, "vr4mice.analysis.utils", trial_set_utils)
+
+        interp_module.InterpolatedTrials.make(table, key)
+
+        failed_session_row.add_entry.assert_not_called()
+        table.insert1.assert_called_once()
+        (row,) = table.insert1.call_args.args
+        assert row["dataset"] == key["dataset"]
+        assert row["trial"] == row["x_flipped"] == {}
+        assert all(values == {} for name, values in row.items() if name != "dataset")
+
     def test_interpolated_trials_skips_when_offline_missing(self, interp_module):
         key, failed_session_row = self._setup_base_analysis(interp_module)
         table = _AlwaysMissingTable()
@@ -896,14 +916,16 @@ class _Columns:
 
 
 class TestTrialSamples:
-    def _samples(self, interp_module, monkeypatch, sample_trials=(1.0, 1.0, 3.0)):
+    def _samples(
+        self, interp_module, monkeypatch, analysis_utils, sample_trials=(1, 1, 3, 3)
+    ):
         source = object()
-        j_trials = {0: 1.0, 1: 1.0, 2: 3.0}  # stored as DataFrame.to_dict()
+        j_trials = {0: 1.0, 1: 1.0, 2: 3.0, 3: 3.0}  # stored as DataFrame.to_dict()
         interpolated = _Columns(
             trial=j_trials,
-            x={0: 0.0, 1: 1.0, 2: 3.0},
-            y={0: 0.0, 1: 1.0, 2: 3.0},
-            heading_dir={0: 10.0, 1: 10.0, 2: 30.0},
+            x={0: 0.0, 1: 1.0, 2: 3.0, 3: 3.0},
+            y={0: 0.0, 1: 1.0, 2: 3.0, 3: 3.0},
+            heading_dir={0: 10.0, 1: 10.0, 2: 30.0, 3: 30.0},
         )
         interpolated.load_inputs = lambda key: (source, "box")
         monkeypatch.setattr(interp_module, "InterpolatedTrials", interpolated)
@@ -912,53 +934,88 @@ class TestTrialSamples:
             "TrialSampleTimes",
             _Columns(
                 trial=np.array(sample_trials),
-                trial_step=np.array([0, 1, 0]),
-                step_time=np.array([1.0, 1.1, 3.0]),
+                trial_step=np.array([0, 1, 0, 1]),
+                step_time=np.array([1.0, 1.1, 3.0, 3.1]),
             ),
         )
         monkeypatch.setattr(
             interp_module,
             "ChangeOfMindTrials",
             _Columns(
-                trial=np.array([2, 2]),
-                trial_step=np.array([0, 1]),
-                step_time=np.array([2.0, 2.1]),
-                x=np.array([2.0, 2.5]),
-                y=np.array([2.0, 2.5]),
-                heading_dir=np.array([175.0, -175.0]),
+                trial=np.array([2, 2, 2]),
+                trial_step=np.array([0, 1, 2]),
+                step_time=np.array([2.0, 2.1, 2.2]),
+                x=np.array([2.0, 2.5, 3.0]),
+                y=np.array([2.0, 2.5, 3.0]),
+                heading_dir=np.array([160.0] * 3),
             ),
         )
-        circular = {
+        raw = {
             "j_shaped": pd.DataFrame(
-                {"trial": [1, 1, 3], "heading_dir": [10.0, 10.0, 30.0]}
+                {
+                    "dataset": "d",
+                    "trial": [1, 1, 3, 3],
+                    "heading_dir": [10, 10, 30, 30],
+                    "head_angle": [0, 30, -10, -10],
+                }
             ),
             "change_of_mind": pd.DataFrame(
-                {"trial": [2, 2], "heading_dir": [175.0, -175.0]}
+                {
+                    "dataset": "d",
+                    "trial": [2, 2],
+                    "heading_dir": [160, 160],
+                    "head_angle": [15, 25],
+                }
             ),
         }
 
         def prepare_trials(rows, box, trial_set):
             assert rows is source and box == "box"
-            return trial_set, []
+            return raw[trial_set], []
+
+        def circular_trial_values(rows, column):
+            n_points = 3 if rows["trial"].iloc[0] == 2 else 2
+            return analysis_utils.circular_trial_values(rows, column, n_points)
 
         utils = SimpleNamespace(
             prepare_trials=prepare_trials,
-            circular_trial_values=lambda trial_set, column: circular[trial_set],
+            circular_trial_values=circular_trial_values,
         )
         monkeypatch.setitem(sys.modules, "vr4mice.analysis.utils", utils)
         return interp_module.trial_samples({"dataset": "d"})
 
-    def test_both_sets_in_trial_order(self, interp_module, monkeypatch):
-        samples = self._samples(interp_module, monkeypatch)
+    def test_both_sets_in_trial_order(self, interp_module, monkeypatch, analysis_utils):
+        samples = self._samples(interp_module, monkeypatch, analysis_utils)
 
-        assert samples["trial"].tolist() == [1, 1, 2, 2, 3]
-        assert samples["trial_step"].tolist() == [0, 1, 0, 1, 0]
-        assert samples["j_shaped"].tolist() == [True, True, False, False, True]
-        assert samples["step_time"].tolist() == [1.0, 1.1, 2.0, 2.1, 3.0]
-        assert samples["x"].tolist() == [0.0, 1.0, 2.0, 2.5, 3.0]
-        assert samples["heading_dir"].tolist() == [10, 10, 175, -175, 30]
-        assert samples["stored_heading_dir"].tolist() == [10, 10, 175, -175, 30]
+        assert samples["trial"].tolist() == [1, 1, 2, 2, 2, 3, 3]
+        assert samples["trial_step"].tolist() == [0, 1, 0, 1, 2, 0, 1]
+        assert samples["j_shaped"].tolist() == [
+            True,
+            True,
+            False,
+            False,
+            False,
+            True,
+            True,
+        ]
+        assert samples["step_time"].tolist() == [1.0, 1.1, 2.0, 2.1, 2.2, 3.0, 3.1]
+        assert samples["x"].tolist() == [0.0, 1.0, 2.0, 2.5, 3.0, 3.0, 3.0]
+        assert samples["heading_dir"].tolist() == [10, 10, 160, 160, 160, 30, 30]
+        assert samples["head_direction_deg"].tolist() == [
+            10,
+            40,
+            175,
+            -180,
+            -175,
+            20,
+            20,
+        ]
+        assert samples["stored_heading_dir"].tolist() == [10, 10, 160, 160, 160, 30, 30]
 
-    def test_stale_sample_times_are_refused(self, interp_module, monkeypatch):
+    def test_stale_sample_times_are_refused(
+        self, interp_module, monkeypatch, analysis_utils
+    ):
         with pytest.raises(ValueError, match="repopulate TrialSampleTimes"):
-            self._samples(interp_module, monkeypatch, sample_trials=(1.0, 1.0, 4.0))
+            self._samples(
+                interp_module, monkeypatch, analysis_utils, sample_trials=(1, 1, 4, 4)
+            )

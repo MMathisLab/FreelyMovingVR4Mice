@@ -108,7 +108,9 @@ class InterpolatedTrials(dj.Computed):
                 interpolated_df = interpolated_df.drop(
                     columns=["time", "dataset", "trial_step"]
                 )
-                interpolated_df["x_flipped"] = df["x"] * df["flip_one_side"]
+                interpolated_df["x_flipped"] = (
+                    interpolated_df["x"] * interpolated_df["flip_one_side"]
+                )
                 self.insert1(
                     {**key, **interpolated_df.to_dict()},
                     allow_direct_insert=True,
@@ -305,11 +307,13 @@ def trial_samples(key):
     stored heading is splined through the raw degrees, wrong in trials
     crossing +-180: ``heading_dir`` is re-interpolated on the circle from the
     same rows (``utils.circular_trial_values``) and the stored one is kept as
-    ``stored_heading_dir``.
+    ``stored_heading_dir``. Absolute head direction (``head_direction_deg``) is
+    interpolated on the circle from the per-row sum of body heading and head angle.
 
     Returns:
         DataFrame with ``trial``, ``trial_step``, ``step_time``, ``x``, ``y``
-        (cm), ``heading_dir``, ``stored_heading_dir`` (deg) and ``j_shaped``.
+        (cm), ``heading_dir``, ``stored_heading_dir``, ``head_direction_deg``
+        (degrees) and ``j_shaped``.
 
     Raises:
         ValueError: The tables and the current inputs give different samples
@@ -359,9 +363,9 @@ def trial_samples(key):
         (j_shaped, "j_shaped", "InterpolatedTrials"),
         (other, "change_of_mind", "ChangeOfMindTrials"),
     ):
-        circular = circular_trial_values(
-            prepare_trials(*loaded, trial_set)[0], "heading_dir"
-        )
+        rows, _ = prepare_trials(*loaded, trial_set)
+        rows = rows.assign(head_direction_deg=rows["heading_dir"] + rows["head_angle"])
+        circular = circular_trial_values(rows, "heading_dir")
         if not np.array_equal(
             circular["trial"].to_numpy(dtype=float), frame["trial"].to_numpy()
         ):
@@ -370,13 +374,16 @@ def trial_samples(key):
                 f"{len(frame)} stored in {table}: repopulate {table}"
             )
         frame["heading_dir"] = circular["heading_dir"].to_numpy(dtype=float)
+        gaze = circular_trial_values(rows, "head_direction_deg")
+        frame["head_direction_deg"] = gaze["head_direction_deg"].to_numpy(dtype=float)
         frame["j_shaped"] = trial_set == "j_shaped"
     samples = pd.concat([j_shaped, other], ignore_index=True)
     samples = samples.sort_values(["trial", "trial_step"], kind="mergesort")
     samples = samples.reset_index(drop=True)
     samples[["trial", "trial_step"]] = samples[["trial", "trial_step"]].astype(np.int64)
     columns = ["trial", "trial_step", "step_time", "x", "y"]
-    return samples[columns + ["heading_dir", "stored_heading_dir", "j_shaped"]]
+    angles = ["heading_dir", "stored_heading_dir", "head_direction_deg"]
+    return samples[columns + angles + ["j_shaped"]]
 
 
 @schema
