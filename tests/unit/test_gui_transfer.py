@@ -554,6 +554,38 @@ def test_find_related_files_three_cameras(transfer_module, tmp_path):
     assert related["input_ts_path"].name == f"TS_vr4mice_{stem}_CAMERA2.npy"
 
 
+def test_find_related_files_prefers_expected_format(transfer_module, tmp_path):
+    from utils.session_files import find_related_files
+
+    # rig folders since 2026-12: .mp4 videos (copied to .avi) and unprefixed
+    # duplicates of the DLC/PROC files
+    stem = "Kagu_2026-12-14_1"
+    run = tmp_path / stem / "run_0001"
+    run.mkdir(parents=True)
+    for name in (
+        f"{stem}_DLC.hdf5",
+        f"{stem}_PROC",
+        f"{stem}_opencv_cam2.mp4",
+        f"vr4mice_{stem}_DLC.hdf5",
+        f"vr4mice_{stem}_PROC",
+        f"vr4mice_{stem}_VIDEO2.mp4",
+        f"vr4mice_{stem}_VIDEO2.avi",
+        f"vr4mice_{stem}_VIDEO3.mp4",
+        f"vr4mice_{stem}_VIDEO3.avi",
+    ):
+        (run / name).write_text("x")
+    related = find_related_files(
+        stem,
+        {"dlc_path": str(run)},
+        transfer_module.get_type,
+        transfer_module._set_path_format(),
+    )
+    assert related["dlc_path"].name == f"vr4mice_{stem}_DLC.hdf5"
+    assert related["proc_path"].name == f"vr4mice_{stem}_PROC"
+    assert related["video_path"].name == f"vr4mice_{stem}_VIDEO3.avi"
+    assert related["input_video_path"].name == f"vr4mice_{stem}_VIDEO2.avi"
+
+
 def test_input_videos_not_sent_with_scp(transfer_module):
     for key in ("input_video_path", "input_ts_path"):
         assert transfer_module._path_is_remote(key)
@@ -602,7 +634,11 @@ def test_check_input_video_pair_problems(gui_modules, tmp_path):
     video, stamps = _input_pair(tmp_path / "c", dataset)
     times = np.load(stamps)
     np.save(stamps, times[::-1])
-    assert "not increasing" in check_input_video_pair(dataset, video, stamps)[0]
+    assert "go backwards" in check_input_video_pair(dataset, video, stamps)[0]
+    # a repeated time (camera glitch) is accepted, as in the pipeline
+    times[50] = times[49]
+    np.save(stamps, times)
+    assert check_input_video_pair(dataset, video, stamps) == []
 
     assert "missing" in check_input_video_pair(dataset, video, None)[0]
 

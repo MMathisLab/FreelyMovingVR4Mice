@@ -112,26 +112,20 @@ def check_file_format(key, filename, format_spec, current_mouse=None):
     return mouse_name, attempt, date
 
 
-def find_related_files(dataset_stem, path_by_key, get_type_fn, camera_number=None):
+def find_related_files(dataset_stem, path_by_key, get_type_fn, format_by_key=None):
     """
     Find one file per transfer type that belongs to the same session.
+
+    When several files have the same type, prefer the one matching its format in
+    format_by_key, then a rig-prefixed name (vr4mice_<dataset>_DLC.hdf5 over a
+    <dataset>_DLC.hdf5 copy), then the first name in sorted order (a .avi video
+    before its .mp4 copy).
 
     Args:
         dataset_stem: e.g. Testmouse_2023-02-22_2
         path_by_key: mapping config key -> directory path string
         get_type_fn: callable(filename) -> transfer key string
-        camera_number: if set, on a rig with multiple cameras (files
-            suffixed "..._CAMERA3.npy" / "..._VIDEO3.avi"), only match
-            candidate files for that camera index. Files with no camera
-            suffix (single-camera rigs, DLC/PROC/teensy) are unaffected.
-            If None (the file that was picked has no camera suffix, e.g.
-            DLC/PROC/teensy), a role with several different camera numbers
-            present is ambiguous; DEFAULT_CAMERA_NUMBER is used to resolve
-            it. If DEFAULT_CAMERA_NUMBER isn't among the candidates, there is
-            no safe default to autocomplete to, so that role is left out of
-            the result entirely (no fallback to e.g. the max camera number).
-            A role where every match shares the same number (or none has a
-            number at all) is unaffected.
+        format_by_key: optional mapping transfer key -> format(s) (_format_matches)
 
     Returns:
         dict mapping transfer key -> Path
@@ -139,7 +133,18 @@ def find_related_files(dataset_stem, path_by_key, get_type_fn, camera_number=Non
     if not dataset_stem:
         return {}
 
-    candidates = {}
+    format_by_key = format_by_key or {}
+
+    def rank(key, filepath):
+        name = filepath.name
+        fmt = format_by_key.get(key)
+        return (
+            fmt is not None and not _format_matches(name, fmt),
+            name.startswith(dataset_stem),
+            name,
+        )
+
+    found = {}
     seen_dirs = set()
 
     for path_key in PATH_KEYS_FOR_SEARCH:
@@ -168,21 +173,10 @@ def find_related_files(dataset_stem, path_by_key, get_type_fn, camera_number=Non
             ):
                 continue
             file_key = get_type_fn(filepath.name)
-            candidates.setdefault(file_key, []).append((file_camera_number, filepath))
-
-    found = {}
-    for file_key, matches in candidates.items():
-        if camera_number is None:
-            distinct_numbers = {n for n, _ in matches if n is not None}
-            if len(distinct_numbers) > 1:
-                if DEFAULT_CAMERA_NUMBER not in distinct_numbers:
-                    continue
-                matches = [m for m in matches if m[0] == DEFAULT_CAMERA_NUMBER]
-        else:
-            exact = [m for m in matches if m[0] == camera_number]
-            if exact:
-                matches = exact
-        found[file_key] = matches[0][1]
+            if file_key not in found or rank(file_key, filepath) < rank(
+                file_key, found[file_key]
+            ):
+                found[file_key] = filepath
 
     return found
 
@@ -253,6 +247,8 @@ def check_input_video_pair(dataset, video, timestamps):
         problems.append(
             f"{timestamps.name} was recorded on {recorded}, not on {session_day}"
         )
-    if np.any(np.diff(stamps) <= 0):
-        problems.append(f"{timestamps.name} times are not increasing")
+    # same rule as the pipeline (audit_video_files): a repeated time (camera
+    # glitch, e.g. Otter_2026-12-14_1) is fine, only going back is not
+    if np.any(np.diff(stamps) < 0):
+        problems.append(f"{timestamps.name} times go backwards")
     return problems

@@ -27,7 +27,7 @@ Example (Windows, from the repo root)::
 
 Add ``--run`` to copy, ``--datasets`` / ``--since`` to restrict the sessions,
 ``--fix-names`` to copy camera files whose name has another dataset than their
-session folder under the folder's name.
+session folder under the folder's name, ``--jobs`` to copy several files at once.
 """
 
 import argparse
@@ -35,6 +35,8 @@ import os
 import re
 import shutil
 import sys
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -226,7 +228,15 @@ def main(argv=None) -> int:
     parser.add_argument(
         "--run", action="store_true", help="Copy (default: only print the plan)"
     )
+    parser.add_argument(
+        "--jobs",
+        type=int,
+        default=4,
+        help="Files copied at the same time (default: 4, 1 for one by one)",
+    )
     args = parser.parse_args(argv)
+    if args.jobs < 1:
+        parser.error("--jobs must be at least 1")
 
     if not args.obs_src and not args.camera_src:
         parser.error("give --obs-src and/or --camera-src")
@@ -273,11 +283,31 @@ def main(argv=None) -> int:
         print("\nDry run: nothing copied. Add --run to copy.")
         return 0
 
-    failures = 0
-    for i, copy in enumerate(copies, 1):
+    # each file has its own destination and .part, so copies are independent
+    def timed_copy(copy):
+        size_gb = copy.src.stat().st_size / 1e9
+        print(f"  start {copy.dst.name} ({size_gb:.2f} GB)", flush=True)
+        start = time.monotonic()
         result = copy_file(copy)
-        failures += result.startswith(("CONFLICT", "FAILED"))
-        print(f"[{i}/{len(copies)}] {copy.dst.name}: {result}", flush=True)
+        seconds = time.monotonic() - start
+        if result == "copied":
+            result += (
+                f" in {seconds:.0f} s ({size_gb * 1e3 / max(seconds, 1e-3):.0f} MB/s)"
+            )
+        return result
+
+    print(f"\nCopying with {args.jobs} job(s)...", flush=True)
+    failures = 0
+    with ThreadPoolExecutor(max_workers=args.jobs) as pool:
+        futures = {pool.submit(timed_copy, copy): copy for copy in copies}
+        for i, future in enumerate(as_completed(futures), 1):
+            copy = futures[future]
+            try:
+                result = future.result()
+            except Exception as err:  # one failed copy does not stop the batch
+                result = f"FAILED: {err}"
+            failures += result.startswith(("CONFLICT", "FAILED"))
+            print(f"[{i}/{len(copies)}] {copy.dst.name}: {result}", flush=True)
     print(f"\nDone, {failures} problem(s).")
     return 1 if failures else 0
 

@@ -223,6 +223,14 @@ class Transfer(Template):
         """
         return {k: self.transfer_file.get(k) for k in self.get_optional_keys()}
 
+    def clear_input_video_files(self):
+        """
+        Unselect the input video and timestamps (submit the session without them).
+        """
+        for key in self.get_optional_keys():
+            self.transfer_file[key] = None
+            self.files_labels[key].setText("")
+
     def get_info(self):
         """
         Get the transfer files and the info: all data that will be added in .npy output file.
@@ -268,9 +276,10 @@ class Transfer(Template):
         transferred, so there's nothing to move.
         """
         ret = list()
-        for key, info in self.transfer_file.items():
-            if _path_is_remote(key):
-                continue
+        for key in ("gui_output", "teensy_path"):
+            # not get_transfer_files(key): gui_output is no GUI slot (not in
+            # self.keys), so it returned the whole dict of files
+            info = self.transfer_file.get(key)
             if info:
                 ret.append(info)
         return ret
@@ -343,7 +352,13 @@ class Transfer(Template):
             layout.addWidget(file_browse, i, j)
             self.files_labels[key] = QTextEdit("")  # QLabel("")
             self.files_labels[key].setReadOnly(True)
-            # self.files_labels[key].setFixedWidth(1000)
+            # 2 lines: a full rig path fits, longer selections scroll
+            text_box = self.files_labels[key]
+            text_box.setFixedHeight(
+                2 * text_box.fontMetrics().lineSpacing()
+                + 2 * int(text_box.document().documentMargin())
+                + 2 * text_box.frameWidth()
+            )
             layout.addWidget(self.files_labels[key], i, j + 1)
 
             i += 1
@@ -460,7 +475,7 @@ class Transfer(Template):
             path_key: config.get_path(path_key) for path_key in PATH_KEYS_FOR_SEARCH
         }
         related = find_related_files(
-            dataset_stem, path_by_key, get_type, camera_number=camera_number
+            dataset_stem, path_by_key, get_type, _set_path_format()
         )
         skip_resolved = Path(skip_path).resolve() if skip_path else None
 
