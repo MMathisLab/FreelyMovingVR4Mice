@@ -19,7 +19,8 @@ if __name__ == "__main__":
 
     menu = config.get_menu_path
     if menu is False:
-        sys.exit()
+        logger.warning("Could not get the dropdown menu, see warnings above.")
+        sys.exit(1)
 
     dj_dict, date, json_dict = load_dj_input(
         path_dj_data=menu, path_json=config.get_cache_file_path

@@ -8,6 +8,12 @@ REM 4. Double-click this file or run from cmd in gui_transfer\
 
 set "config_path=default"
 set "config_name=config.json"
+REM Python with the GUI deps: set GUI_PYTHON to override, else the conda "gui" env
+if not defined GUI_PYTHON set "GUI_PYTHON=%USERPROFILE%\anaconda3\envs\gui\python.exe"
 cd /d "%~dp0"
-python main.py || py -3 main.py
+if exist "%GUI_PYTHON%" (
+    "%GUI_PYTHON%" main.py
+) else (
+    python main.py || py -3 main.py
+)
 if errorlevel 1 pause

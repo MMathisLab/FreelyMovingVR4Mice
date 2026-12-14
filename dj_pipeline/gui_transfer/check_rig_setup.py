@@ -57,9 +57,25 @@ def check_python_packages():
     return True, "PyQt5, numpy, moviepy installed"
 
 
+WINDOWS_SCP = (
+    Path(os.environ.get("SystemRoot", "C:/Windows")) / "System32/OpenSSH/scp.exe"
+)
+
+
+def find_scp():
+    # Same lookup as config.get_scp, without importing config (creates a log file).
+    scp = shutil.which("scp")
+    if scp is None and WINDOWS_SCP.is_file():
+        scp = str(WINDOWS_SCP)
+    return scp
+
+
 def check_scp():
-    if shutil.which("scp") is None:
+    scp = find_scp()
+    if scp is None:
         return False, "scp not found (install OpenSSH Client on Windows)"
+    if shutil.which("scp") is None:
+        return True, f"scp available at {scp} (not on PATH: check system PATH)"
     return True, "scp available"
 
 
@@ -123,7 +139,7 @@ def test_menu_access(config_dict):
     dst.parent.mkdir(parents=True, exist_ok=True)
     dst_str = str(dst).replace("\\", "/")
     cmd = [
-        "scp",
+        find_scp() or "scp",
         "-o",
         "BatchMode=yes",
         "-o",
