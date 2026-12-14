@@ -223,6 +223,8 @@ def check_input_video_pair(dataset, video, timestamps):
         problems.append(
             f"{timestamps.name} was recorded on {recorded}, not on {session_day}"
         )
-    if np.any(np.diff(stamps) <= 0):
-        problems.append(f"{timestamps.name} times are not increasing")
+    # same rule as the pipeline (audit_video_files): a repeated time (camera
+    # glitch, e.g. Otter_2026-12-14_1) is fine, only going back is not
+    if np.any(np.diff(stamps) < 0):
+        problems.append(f"{timestamps.name} times go backwards")
     return problems

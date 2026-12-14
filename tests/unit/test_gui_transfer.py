@@ -387,7 +387,11 @@ def test_check_input_video_pair_problems(gui_modules, tmp_path):
     video, stamps = _input_pair(tmp_path / "c", dataset)
     times = np.load(stamps)
     np.save(stamps, times[::-1])
-    assert "not increasing" in check_input_video_pair(dataset, video, stamps)[0]
+    assert "go backwards" in check_input_video_pair(dataset, video, stamps)[0]
+    # a repeated time (camera glitch) is accepted, as in the pipeline
+    times[50] = times[49]
+    np.save(stamps, times)
+    assert check_input_video_pair(dataset, video, stamps) == []
 
     assert "missing" in check_input_video_pair(dataset, video, None)[0]
 

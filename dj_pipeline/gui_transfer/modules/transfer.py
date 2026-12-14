@@ -222,6 +222,14 @@ class Transfer(Template):
         """
         return {k: self.transfer_file.get(k) for k in self.get_optional_keys()}
 
+    def clear_input_video_files(self):
+        """
+        Unselect the input video and timestamps (submit the session without them).
+        """
+        for key in self.get_optional_keys():
+            self.transfer_file[key] = None
+            self.files_labels[key].setText("")
+
     def get_info(self):
         """
         Get the transfer files and the info: all data that will be added in .npy output file.

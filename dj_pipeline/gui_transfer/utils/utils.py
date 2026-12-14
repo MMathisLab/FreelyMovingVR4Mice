@@ -195,8 +195,8 @@ def check_input_video(widget, transfer, dataset):
     """
     Check the input video and timestamps selected for the Synology before submitting.
 
-    Asks for confirmation when none is selected (e.g. camera 2 not recorded), and
-    blocks the submit when they do not belong to this session.
+    Asks for confirmation when none is selected (e.g. camera 2 not recorded). When
+    they do not belong to this session, offers to submit the rest without them.
 
     Args:
       widget (QWidget): The widget on which the alert message should be displayed.
@@ -226,11 +226,15 @@ def check_input_video(widget, transfer, dataset):
     )
     if problems:
         logger.warning(f"Input video check failed for {dataset}: {problems}")
-        msg = f"Input video files do not match session {dataset}:\n- " + "\n- ".join(
-            problems
+        msg = (
+            f"Input video files do not match session {dataset}:\n- "
+            + "\n- ".join(problems)
+            + "\n\nSubmit the rest of the session without the input video?"
         )
-        AlertMsg(widget, msg).exec()
-        return False
+        if AlertMsg(widget, msg, cancel=True).exec() == 0:
+            return False
+        logger.warning(f"{dataset} submitted without its input video")
+        transfer.clear_input_video_files()
     return True
 
 
