@@ -176,16 +176,29 @@ class TestDateAndEligibility:
 class TestBuildAndPending:
     def test_build_summary_email_key_success(self, summary_emails):
         parsed = {"mouse_name": "Whale", "day": "2026-07-08", "attempt": 1}
-        with patch.object(summary_emails.base_analysis, "SummaryPlots") as mock_summary_plots:
+        with patch.object(summary_emails.base_analysis, "SummaryPlots") as mock_summary_plots, patch.object(
+            summary_emails, "session_day_number", return_value=12
+        ):
             mock_summary_plots.return_value.parse_dataset.return_value = parsed
             result = summary_emails.build_summary_email_key("Whale_2026-07-08_1")
 
         assert result == {
             "dataset": "Whale_2026-07-08_1",
             "mouse_name": "Whale",
-            "day": "2026-07-08",
+            "day": 12,
+            "date": "2026-07-08",
             "attempt": 1,
         }
+
+    def test_build_summary_email_key_falls_back_to_date(self, summary_emails):
+        parsed = {"mouse_name": "Whale", "day": "2026-07-08", "attempt": 1}
+        with patch.object(summary_emails.base_analysis, "SummaryPlots") as mock_summary_plots, patch.object(
+            summary_emails, "session_day_number", return_value=None
+        ):
+            mock_summary_plots.return_value.parse_dataset.return_value = parsed
+            result = summary_emails.build_summary_email_key("Whale_2026-07-08_1")
+
+        assert result["day"] == "2026-07-08"
 
     def test_build_summary_email_key_returns_none_if_unparsed(self, summary_emails):
         with patch.object(summary_emails.base_analysis, "SummaryPlots") as mock_summary_plots:
