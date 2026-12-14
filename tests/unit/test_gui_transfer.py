@@ -532,7 +532,8 @@ def test_get_type_three_cameras(transfer_module):
     assert get_type(f"TS_{ds}_CAMERA3.npy") == "camera_path"
 
 
-def test_find_related_files_three_cameras(transfer_module, tmp_path):
+@pytest.mark.parametrize("camera_number", [None, 3])
+def test_find_related_files_three_cameras(transfer_module, tmp_path, camera_number):
     from utils.session_files import find_related_files
 
     stem = "Xestia_2026-08-21_1"
@@ -547,7 +548,12 @@ def test_find_related_files_three_cameras(transfer_module, tmp_path):
         f"vr4mice_{stem}_VIDEO3.avi",
     ):
         (run / name).write_text("x")
-    related = find_related_files(stem, {"dlc_path": str(run)}, transfer_module.get_type)
+    related = find_related_files(
+        stem,
+        {"dlc_path": str(run)},
+        transfer_module.get_type,
+        camera_number=camera_number,
+    )
     assert related["camera_path"].name == f"TS_vr4mice_{stem}_CAMERA3.npy"
     assert related["video_path"].name == f"vr4mice_{stem}_VIDEO3.avi"
     assert related["input_video_path"].name == f"vr4mice_{stem}_VIDEO2.avi"
