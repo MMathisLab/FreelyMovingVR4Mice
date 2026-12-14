@@ -59,6 +59,21 @@ not transfer input videos.
 
 """
 
+WINDOWS_SCP = (
+    Path(os.environ.get("SystemRoot", "C:/Windows")) / "System32/OpenSSH/scp.exe"
+)
+
+
+def get_scp():
+    """
+    Returns the scp executable, falling back to the Windows OpenSSH install
+    when scp is not on PATH (e.g. a truncated system PATH).
+    """
+    scp = shutil.which("scp")
+    if scp is None and WINDOWS_SCP.is_file():
+        scp = str(WINDOWS_SCP)
+    return scp or "scp"
+
 
 def get_system_config(config_path=None, config_name=None):
     """
@@ -196,9 +211,15 @@ class Config:
         adr = str(host) + "@" + str(ip) + ":"
         src = adr + self.config_dict["remote_dropdown_menu"]
         dst = str(dst).replace("\\", "/")
-        cmd = ["scp", src, dst]
+        cmd = [get_scp(), src, dst]
 
-        process = subprocess.Popen(cmd, stderr=subprocess.PIPE, stdout=subprocess.PIPE)
+        try:
+            process = subprocess.Popen(
+                cmd, stderr=subprocess.PIPE, stdout=subprocess.PIPE
+            )
+        except FileNotFoundError:
+            logger.warning("scp not found (install OpenSSH Client on Windows)")
+            return False
         stdout, stderr = process.communicate()
         if process.returncode != 0:
             stdout_s = (

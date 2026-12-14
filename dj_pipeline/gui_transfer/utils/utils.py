@@ -9,7 +9,7 @@ from pathlib import Path
 from PyQt5.QtWidgets import QComboBox, QLabel, QLineEdit, QPlainTextEdit
 
 import numpy as np
-from config.config import config, logger
+from config.config import config, get_scp, logger
 from utils.alert import AlertMsg
 from utils.session_files import check_file_format, check_input_video_pair
 
@@ -349,7 +349,7 @@ def _transfer_file(file_info, ip):
         else:
             dst = ip + str(Path(file_info["dst"]).joinpath(file_info["filename"]))
             dst = str(dst).replace("\\", "/")
-            cmd = ["scp", src, dst]
+            cmd = [get_scp(), src, dst]
 
             logger.info(f"{cmd}")
             process = subprocess.Popen(

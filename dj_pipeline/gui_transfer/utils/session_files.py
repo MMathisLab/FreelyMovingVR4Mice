@@ -95,20 +95,37 @@ def check_file_format(key, filename, format_spec, current_mouse=None):
     return mouse_name, attempt, date
 
 
-def find_related_files(dataset_stem, path_by_key, get_type_fn):
+def find_related_files(dataset_stem, path_by_key, get_type_fn, format_by_key=None):
     """
     Find one file per transfer type that belongs to the same session.
+
+    When several files have the same type, prefer the one matching its format in
+    format_by_key, then a rig-prefixed name (vr4mice_<dataset>_DLC.hdf5 over a
+    <dataset>_DLC.hdf5 copy), then the first name in sorted order (a .avi video
+    before its .mp4 copy).
 
     Args:
         dataset_stem: e.g. Testmouse_2023-02-22_2
         path_by_key: mapping config key -> directory path string
         get_type_fn: callable(filename) -> transfer key string
+        format_by_key: optional mapping transfer key -> format(s) (_format_matches)
 
     Returns:
         dict mapping transfer key -> Path
     """
     if not dataset_stem:
         return {}
+
+    format_by_key = format_by_key or {}
+
+    def rank(key, filepath):
+        name = filepath.name
+        fmt = format_by_key.get(key)
+        return (
+            fmt is not None and not _format_matches(name, fmt),
+            name.startswith(dataset_stem),
+            name,
+        )
 
     found = {}
     seen_dirs = set()
@@ -132,7 +149,9 @@ def find_related_files(dataset_stem, path_by_key, get_type_fn):
             if dataset_stem_from_filename(filepath.name) != dataset_stem:
                 continue
             file_key = get_type_fn(filepath.name)
-            if file_key not in found:
+            if file_key not in found or rank(file_key, filepath) < rank(
+                file_key, found[file_key]
+            ):
                 found[file_key] = filepath
 
     return found

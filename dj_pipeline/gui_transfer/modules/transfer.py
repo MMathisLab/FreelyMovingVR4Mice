@@ -260,7 +260,9 @@ class Transfer(Template):
         """
         ret = list()
         for key in ("gui_output", "teensy_path"):
-            info = self.get_transfer_files(key=key)
+            # not get_transfer_files(key): gui_output is no GUI slot (not in
+            # self.keys), so it returned the whole dict of files
+            info = self.transfer_file.get(key)
             if info:
                 ret.append(info)
         return ret
@@ -333,7 +335,13 @@ class Transfer(Template):
             layout.addWidget(file_browse, i, j)
             self.files_labels[key] = QTextEdit("")  # QLabel("")
             self.files_labels[key].setReadOnly(True)
-            # self.files_labels[key].setFixedWidth(1000)
+            # 2 lines: a full rig path fits, longer selections scroll
+            text_box = self.files_labels[key]
+            text_box.setFixedHeight(
+                2 * text_box.fontMetrics().lineSpacing()
+                + 2 * int(text_box.document().documentMargin())
+                + 2 * text_box.frameWidth()
+            )
             layout.addWidget(self.files_labels[key], i, j + 1)
 
             i += 1
@@ -442,7 +450,9 @@ class Transfer(Template):
         path_by_key = {
             path_key: config.get_path(path_key) for path_key in PATH_KEYS_FOR_SEARCH
         }
-        related = find_related_files(dataset_stem, path_by_key, get_type)
+        related = find_related_files(
+            dataset_stem, path_by_key, get_type, _set_path_format()
+        )
         skip_resolved = Path(skip_path).resolve() if skip_path else None
 
         processed_keys = list()
