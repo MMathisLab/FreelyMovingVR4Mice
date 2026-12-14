@@ -291,7 +291,9 @@ def main(argv=None) -> int:
         result = copy_file(copy)
         seconds = time.monotonic() - start
         if result == "copied":
-            result += f" in {seconds:.0f} s ({size_gb * 1e3 / max(seconds, 1e-3):.0f} MB/s)"
+            result += (
+                f" in {seconds:.0f} s ({size_gb * 1e3 / max(seconds, 1e-3):.0f} MB/s)"
+            )
         return result
 
     print(f"\nCopying with {args.jobs} job(s)...", flush=True)
