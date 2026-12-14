@@ -275,14 +275,7 @@ class Transfer(Template):
         video_path is excluded: videos stay on the rig, they're never
         transferred, so there's nothing to move.
         """
-        ret = list()
-        for key in ("gui_output", "teensy_path"):
-            # not get_transfer_files(key): gui_output is no GUI slot (not in
-            # self.keys), so it returned the whole dict of files
-            info = self.transfer_file.get(key)
-            if info:
-                ret.append(info)
-        return ret
+        return [info for info in self.get_transfer_files(send=True).values() if info]
 
     def _mouse_is_selected(self, mouse):
         name = mouse.values["mouse_name"].currentText()
@@ -469,13 +462,19 @@ class Transfer(Template):
             logger.warning(f"Could not parse session from filename: {filenames}")
             return []
 
-        camera_number = camera_number_from_filename(filenames)
+        camera_number = None
+        if get_type(Path(filenames).name) in ("camera_path", "video_path"):
+            camera_number = camera_number_from_filename(filenames)
 
         path_by_key = {
             path_key: config.get_path(path_key) for path_key in PATH_KEYS_FOR_SEARCH
         }
         related = find_related_files(
-            dataset_stem, path_by_key, get_type, _set_path_format()
+            dataset_stem,
+            path_by_key,
+            get_type,
+            _set_path_format(),
+            camera_number=camera_number,
         )
         skip_resolved = Path(skip_path).resolve() if skip_path else None
 

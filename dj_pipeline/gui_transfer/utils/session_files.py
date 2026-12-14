@@ -112,7 +112,9 @@ def check_file_format(key, filename, format_spec, current_mouse=None):
     return mouse_name, attempt, date
 
 
-def find_related_files(dataset_stem, path_by_key, get_type_fn, format_by_key=None):
+def find_related_files(
+    dataset_stem, path_by_key, get_type_fn, format_by_key=None, *, camera_number=None
+):
     """
     Find one file per transfer type that belongs to the same session.
 
@@ -126,6 +128,8 @@ def find_related_files(dataset_stem, path_by_key, get_type_fn, format_by_key=Non
         path_by_key: mapping config key -> directory path string
         get_type_fn: callable(filename) -> transfer key string
         format_by_key: optional mapping transfer key -> format(s) (_format_matches)
+        camera_number: preferred camera for the session video and timestamps.
+            Ambiguous numbered matches default to DEFAULT_CAMERA_NUMBER.
 
     Returns:
         dict mapping transfer key -> Path
@@ -144,7 +148,7 @@ def find_related_files(dataset_stem, path_by_key, get_type_fn, format_by_key=Non
             name,
         )
 
-    found = {}
+    candidates = {}
     seen_dirs = set()
 
     for path_key in PATH_KEYS_FOR_SEARCH:
@@ -165,18 +169,22 @@ def find_related_files(dataset_stem, path_by_key, get_type_fn, format_by_key=Non
                 continue
             if dataset_stem_from_filename(filepath.name) != dataset_stem:
                 continue
-            file_camera_number = camera_number_from_filename(filepath.name)
-            if (
-                camera_number is not None
-                and file_camera_number is not None
-                and file_camera_number != camera_number
-            ):
-                continue
             file_key = get_type_fn(filepath.name)
-            if file_key not in found or rank(file_key, filepath) < rank(
-                file_key, found[file_key]
-            ):
-                found[file_key] = filepath
+            candidates.setdefault(file_key, []).append(filepath)
+
+    found = {}
+    for key, paths in candidates.items():
+        if key in ("video_path", "camera_path"):
+            by_camera = {}
+            for path in paths:
+                number = camera_number_from_filename(path.name)
+                by_camera.setdefault(number, []).append(path)
+            if camera_number is not None:
+                paths = by_camera.get(camera_number, by_camera.get(None, []))
+            elif len(by_camera.keys() - {None}) > 1:
+                paths = by_camera.get(DEFAULT_CAMERA_NUMBER, [])
+        if paths:
+            found[key] = min(paths, key=lambda path: rank(key, path))
 
     return found
 
