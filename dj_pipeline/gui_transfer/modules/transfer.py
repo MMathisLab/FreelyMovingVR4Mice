@@ -16,6 +16,7 @@ from utils.session_files import (
     INPUT_VIDEO_FOLDER,
     INPUT_VIDEO_KEYS,
     PATH_KEYS_FOR_SEARCH,
+    camera_number_from_filename,
     dataset_stem_from_filename,
     find_related_files,
 )
@@ -250,8 +251,10 @@ class Transfer(Template):
         Returns:
           dict or None: The transfer file for the specified key, or all transfer files.
         """
-        if key is not None and key in self.get_keys():
-            return self.transfer_file[key]
+        if key is not None:
+            if key in self.transfer_file:
+                return self.transfer_file[key]
+            return None
 
         if send is True:
             ret = dict()
@@ -265,6 +268,12 @@ class Transfer(Template):
     def get_processed_files(self):
         """
         Get files that should be moved to processed_path after a successful submit.
+
+        Every file that was actually transferred (i.e. not remote-only, see
+        _path_is_remote) moves to processed_path once submit succeeds -
+        that's teensy/dlc/camera/proc plus the GUI-generated gui_output.
+        video_path is excluded: videos stay on the rig, they're never
+        transferred, so there's nothing to move.
         """
         ret = list()
         for key in ("gui_output", "teensy_path"):
@@ -449,11 +458,18 @@ class Transfer(Template):
     def _pre_fetch_files(self, filenames, skip_path=None):
         """
         Find sibling session files across configured rig folders.
+
+        On multi-camera rigs, the picked file's camera index (if any, e.g.
+        "..._CAMERA3.npy" / "..._VIDEO3.avi") constrains which sibling
+        camera/video file gets auto-filled, so it matches the camera the
+        user actually selected instead of whichever camera sorts first.
         """
         dataset_stem = dataset_stem_from_filename(filenames)
         if not dataset_stem:
             logger.warning(f"Could not parse session from filename: {filenames}")
             return []
+
+        camera_number = camera_number_from_filename(filenames)
 
         path_by_key = {
             path_key: config.get_path(path_key) for path_key in PATH_KEYS_FOR_SEARCH

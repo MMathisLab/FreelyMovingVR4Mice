@@ -12,6 +12,11 @@ from pathlib import Path
 import numpy as np
 
 SESSION_RE = re.compile(r"([A-Za-z0-9]+)_(\d{4}-\d{2}-\d{2})_(\d+)")
+CAMERA_NUMBER_RE = re.compile(r"(?:CAMERA|VIDEO)(\d+)", re.IGNORECASE)
+
+# Rig always has exactly 3 cameras; this is the camera to default to when a
+# picked file (e.g. DLC output) carries no camera number of its own.
+DEFAULT_CAMERA_NUMBER = 3
 
 # 3-camera setup: camera 2 films the input screen; the pipeline aligns VIDEO2 to the
 # game with the CAMERA2 timestamps (vr4mice/schema/inputs_videos.py -> InputVideo)
@@ -38,6 +43,18 @@ def dataset_stem_from_filename(filename):
     if not match:
         return None
     return f"{match.group(1)}_{match.group(2)}_{match.group(3)}"
+
+
+def camera_number_from_filename(filename):
+    """
+    Extract the camera index from a rig filename (e.g. "..._CAMERA3.npy" or
+    "..._VIDEO3.avi" -> 3). Returns None for filenames with no camera suffix
+    (single-camera rigs, or non-camera files like DLC/PROC/teensy).
+    """
+    match = CAMERA_NUMBER_RE.search(Path(filename).stem)
+    if not match:
+        return None
+    return int(match.group(1))
 
 
 def parse_session_from_filename(filename):
@@ -147,6 +164,13 @@ def find_related_files(dataset_stem, path_by_key, get_type_fn, format_by_key=Non
             if not filepath.is_file():
                 continue
             if dataset_stem_from_filename(filepath.name) != dataset_stem:
+                continue
+            file_camera_number = camera_number_from_filename(filepath.name)
+            if (
+                camera_number is not None
+                and file_camera_number is not None
+                and file_camera_number != camera_number
+            ):
                 continue
             file_key = get_type_fn(filepath.name)
             if file_key not in found or rank(file_key, filepath) < rank(

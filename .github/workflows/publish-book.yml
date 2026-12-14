@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   deploy-book:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04  # pinned: no Python 3.10.12 build for ubuntu-26.04; mlagents_envs 1.1.0 needs <=3.10.12
     steps:
     - uses: actions/checkout@v4
 
