@@ -15,6 +15,7 @@ testing without DataJoint connection.
 
 import os
 import pickle
+import sys
 from datetime import datetime
 
 import numpy as np
@@ -825,6 +826,56 @@ class TestPopulateRig:
                 with patch("populate_rig.base", {"tables": {}}):
                     # This should not raise an error - it processes the file
                     populate_rig(path=str(tmp_path))
+
+    @pytest.mark.parametrize("with_pickle", [True, False])
+    def test_unregistered_mouse_is_skipped_without_blocking_others(
+        self, tmp_path, sample_pickle_data, monkeypatch, with_pickle
+    ):
+        """Only the session of the unregistered mouse is skipped, with a clear reason."""
+        monkeypatch.setenv("GUI", "true")
+        for mouse in ("Kagu", "Llama"):
+            dataset = f"{mouse}_2024-01-01_1"
+            np.save(tmp_path / f"{dataset}.npy", {"mouse_name": mouse})
+            if with_pickle:
+                with open(tmp_path / f"{dataset}.pickle", "wb") as f:
+                    pickle.dump(sample_pickle_data, f)
+
+        mouse_table = MagicMock()
+        mouse_table.__and__.side_effect = lambda key: key["mouse_name"] == "Llama"
+        monkeypatch.setattr(
+            sys.modules["base_schemas.schemas"].mice, "Mouse", lambda: mouse_table
+        )
+
+        with patch("populate_rig.logger") as mock_logger:
+            with patch(
+                "populate_rig.populate_dataset_tables", return_value=False
+            ) as mock_populate:
+                populate_rig(path=str(tmp_path))
+
+        assert [c.args[0] for c in mock_populate.call_args_list] == [
+            "Llama_2024-01-01_1"
+        ]
+        messages = [c.args[0] % c.args[1:] for c in mock_logger.warning.call_args_list]
+        assert messages == [
+            "Skipping session Kagu_2024-01-01_1: mouse 'Kagu' not found in the database."
+        ]
+
+    def test_missing_gui_npy_is_reported_as_skipped(
+        self, tmp_path, sample_pickle_data, monkeypatch
+    ):
+        monkeypatch.setenv("GUI", "true")
+        with open(tmp_path / "Kagu_2024-01-01_1.pickle", "wb") as f:
+            pickle.dump(sample_pickle_data, f)
+
+        with patch("populate_rig.logger") as mock_logger:
+            with patch("populate_rig.populate_dataset_tables") as mock_populate:
+                populate_rig(path=str(tmp_path))
+
+        mock_populate.assert_not_called()
+        args = mock_logger.warning.call_args.args
+        assert args[0] % args[1:] == (
+            "Skipping session Kagu_2024-01-01_1: no .npy file from the GUI (GUI=True)."
+        )
 
     def test_populate_rig_moves_files_only_when_fully_populated(
         self, tmp_path, sample_pickle_data

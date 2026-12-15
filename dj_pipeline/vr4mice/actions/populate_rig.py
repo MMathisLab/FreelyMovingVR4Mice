@@ -608,6 +608,27 @@ def move_dataset_files(
         logger.debug(f"No raw files found to move for {dataset_name}")
 
 
+def is_mouse_missing(dataset, raw_data) -> bool:
+    """Warn and return True when the mouse of a dataset is not in mice.Mouse.
+
+    Its Session row could not be inserted, so the dataset has to wait until the
+    mouse is registered.
+    """
+    # Lazy import to avoid database connection on module load
+    from base_schemas.schemas import mice
+
+    mouse_name = raw_data.get("mouse_name")
+    if mouse_name is None or mice.Mouse() & {"mouse_name": mouse_name}:
+        return False
+
+    logger.warning(
+        "Skipping session %s: mouse '%s' not found in the database.",
+        dataset,
+        mouse_name,
+    )
+    return True
+
+
 def populate_rig(path="/data/data", srcf="/data", dstf="processed", move=True) -> None:
     """
     Populates database tables with data from files in the specified directory.
@@ -663,8 +684,9 @@ def populate_rig(path="/data/data", srcf="/data", dstf="processed", move=True) -
                 if raw_data_npy is None:
                     if gui:
                         logger.warning(
-                            f".npy file from GUI was not found for {dataset}; \
-                            As .npy files from gui were expected (gui flag is {gui}) the population will be aborted."
+                            "Skipping session %s: no .npy file from the GUI (GUI=%s).",
+                            dataset,
+                            gui,
                         )
                         continue
 
@@ -684,6 +706,8 @@ def populate_rig(path="/data/data", srcf="/data", dstf="processed", move=True) -
                     raw_data = {**files_info, **raw_data_pickle}
                     schemas = [vr4mice]
                 else:
+                    if is_mouse_missing(dataset, raw_data_npy):
+                        continue
                     raw_data = {**raw_data_pickle, **raw_data_npy}
                     schemas = [base, vr4mice]
 
@@ -704,6 +728,8 @@ def populate_rig(path="/data/data", srcf="/data", dstf="processed", move=True) -
         for npy_file in dir_list[".npy"]:
             try:
                 raw_data_npy, dataset = get_new_file(npy_file, path)
+                if is_mouse_missing(dataset, raw_data_npy):
+                    continue
                 raw_data_npy["rig_id"] = 12
                 raw_data_npy["license"] = "N/A"
                 files_info = get_files_paths(
