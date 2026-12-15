@@ -154,6 +154,7 @@ class TestArgumentParser:
                 "dlc",
                 "interp",
                 "latency",
+                "sync_base",
                 "sync_days",
             ],
             help="Mode to execute",
@@ -169,6 +170,7 @@ class TestArgumentParser:
         "dlc",
         "interp",
         "latency",
+        "sync_base",
         "sync_days",
     ])
     def test_accepts_valid_modes(self, parser, mode):

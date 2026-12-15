@@ -290,6 +290,7 @@ When using `bash quick_start.sh` in **deployment** mode, the default host paths 
 
 - `DJ_HOST` (include port, e.g. `127.0.0.1:3309`), `DJ_USER`, `DJ_PWD`
 - `DJ_LAB`, `GUI`, `EMAIL`, `IMG_SRC`, `VR4MICE_EMAIL_RECIPIENTS`, `VR4MICE_EMAIL_SINCE`
+- `SHARED_DJ_HOST`, `SHARED_DJ_USER`, `SHARED_DJ_PWD` (optional): shared lab database. When set, the local nightly cron first runs `run.py sync_base`, which adds the mice and lab lookups missing from this database. It never changes existing rows or writes to the shared database.
 
 When using the local Docker database, `DJ_HOST` port must match `DB_PORT` in `.env.compose`.
 
