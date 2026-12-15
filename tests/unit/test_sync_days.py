@@ -85,6 +85,21 @@ def test_unregistered_mouse_does_not_block_the_others(sync, tmp_path):
     assert "Kagu" in sync.logger.warning.call_args.args
 
 
+@pytest.mark.parametrize("content", [b"not a npy file", None])
+def test_unreadable_file_of_unregistered_mouse_is_not_loaded(sync, tmp_path, content):
+    sync.registered["Llama"] = datetime.date(2026, 12, 10)
+    skipped = tmp_path / "Kagu_2026-12-14_1.npy"
+    if content is None:
+        np.save(skipped, np.arange(3))  # loads, but is not a session dictionary
+    else:
+        skipped.write_bytes(content)
+    _write_session(tmp_path, "Llama_2026-12-14_1", day=1)
+
+    sync.sync_days(tmp_path)
+
+    assert _read_day(tmp_path, "Llama_2026-12-14_1") == 5
+
+
 def test_registered_mouse_without_sessions_starts_at_day_one(sync, tmp_path):
     sync.registered["Kagu"] = None
     _write_session(tmp_path, "Kagu_2026-12-14_1", day=3)

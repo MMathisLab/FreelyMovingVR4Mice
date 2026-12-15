@@ -114,10 +114,13 @@ def sync_days(path, date_format="%Y-%m-%d"):
         ret_arr[elm[1] + "_" + elm[0] + "_" + elm[2]] = idx
 
     for f in dir_list:
-        raw_data_npy, dataset = get_new_file(f, path)
+        # Skipped files must not be loaded: an unreadable one would stop the sync.
+        dataset = Path(f).stem
+        if dataset not in ret_arr:
+            continue
 
-        if dataset in ret_arr.keys():
-            idx = ret_arr[dataset]
-            if raw_data_npy["day"] != idx:
-                raw_data_npy["day"] = idx
-                np.save(str(Path(path).joinpath(f)), raw_data_npy)
+        raw_data_npy, _ = get_new_file(f, path)
+        idx = ret_arr[dataset]
+        if raw_data_npy["day"] != idx:
+            raw_data_npy["day"] = idx
+            np.save(str(Path(path).joinpath(f)), raw_data_npy)
