@@ -10,5 +10,7 @@ vr4mice_cron_init
 vr4mice_git_info
 vr4mice_compose_up db client
 
+# Optional step: a failure must not prevent the ingest of already registered mice.
+vr4mice_run_sync_base || echo "WARNING: sync_base failed, continuing without it." >&2
 vr4mice_run_sync_days
 vr4mice_run_cron_scenario local

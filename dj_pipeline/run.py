@@ -20,6 +20,7 @@ logger = Logger.get_logger()
     "summary": generate summary plots: populate summary plots
     "dlc": process DeepLabCut data: populate dlc tables
     "update": sync missing data in existing tables
+    "sync_base": pull missing mice and lab lookups from the shared lab database
     "sync_days": synchronize days in the dataset (process raw .npy files)
     "interp": interpolate trajectories and compute kinematics
     "latency": compute latencies based on photodiode signals
@@ -77,13 +78,14 @@ if __name__ == "__main__":
             "interp",
             "ar_paper",
             "latency",
+            "sync_base",
             "sync_days",
             "inputs_videos",
             "decision",
             "np_sync",
             "maintenance",
         ],
-        help="Mode to execute: 'connect', 'populate', 'summary', 'dlc', 'fetch', 'sync_days', 'analysis', 'inputs_videos', 'decision', 'np_sync', 'maintenance'",
+        help="Mode to execute: 'connect', 'populate', 'summary', 'dlc', 'fetch', 'sync_base', 'sync_days', 'analysis', 'inputs_videos', 'decision', 'np_sync', 'maintenance'",
     )
 
     args = parser.parse_args()
@@ -316,6 +318,14 @@ if __name__ == "__main__":
         check_folder_existence(path)
 
         fetch_data(dst="/shared/gui_menu.npy")
+
+    elif args.mode == "sync_base":
+        from vr4mice.utils.sync_base_schema import pull_base_schema
+
+        failed_tables = pull_base_schema()
+        if failed_tables:
+            logger.error("sync_base: failed tables: %s", ", ".join(failed_tables))
+            raise SystemExit(1)
 
     elif args.mode == "sync_days":
         from vr4mice.actions.sync_days import sync_days

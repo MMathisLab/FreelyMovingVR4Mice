@@ -68,6 +68,15 @@ vr4mice_run_cron_scenario() {
   vr4mice_exec_client "${cmd}"
 }
 
+vr4mice_run_sync_base() {
+  # Pull mice and lab lookups missing from this database from the shared lab one
+  # (SHARED_DJ_* in .env; no-op when unset). Must run BEFORE sync_days and ingest,
+  # which both need the mice to be registered.
+  # Explicit return: errexit is off when the caller handles the failure with ||.
+  vr4mice_check_env_file ".env" ".env.example" || return 1
+  vr4mice_exec_client "${BASE_INSTALL} && set -a && source .env && set +a && python run.py sync_base"
+}
+
 vr4mice_run_sync_days() {
   # Resync the per-experiment `day` stored in the raw .npy files before ingest, so
   # (mouse_name, day, attempt) does not collide across dates (the GUI can reset day
