@@ -40,6 +40,24 @@ from populate_rig import (
 from unittest.mock import MagicMock, patch
 
 
+@pytest.mark.parametrize(
+    "recording, expected",
+    [
+        ({"trial_target_spread": [4, 2], "targetsFromMidline": [9, 9]}, [4, 2]),
+        ({"targetsFromMidline": [3, 5]}, [3, 5]),
+    ],
+)
+def test_metadata_ingests_recorded_trial_spread(monkeypatch, recording, expected):
+    import sys
+    import helpers_dj
+
+    monkeypatch.setitem(sys.modules, "vr4mice.actions.helpers_dj", helpers_dj)
+    from keys2tables_vr4mice import vr4mice
+
+    row = build_row("Metadata", ["target_from_midline"], recording, vr4mice)
+    assert row["target_from_midline"] == expected
+
+
 # ==============================================================================
 # Tests for get_filenames
 # ==============================================================================

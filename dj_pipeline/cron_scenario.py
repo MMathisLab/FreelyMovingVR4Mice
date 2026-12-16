@@ -245,6 +245,14 @@ def main():
             ),
         )
         run_step(
+            "interpolated_trajectories.ChangeOfMindTrials.populate",
+            lambda: populate_pending(
+                interpolated_trajectories.ChangeOfMindTrials,
+                interpolated_trajectories.ChangeOfMindTrials().key_source,
+                logger=logger,
+            ),
+        )
+        run_step(
             "interpolated_trajectories.MeanXYTrajectory.populate",
             lambda: populate_pending(
                 interpolated_trajectories.MeanXYTrajectory,
@@ -476,6 +484,22 @@ def main():
                 lambda: populate_pending(
                     inputs_videos.FrameVisibility,
                     inputs_videos.FrameVisibility().key_source,
+                    logger=logger,
+                ),
+            )
+            run_step(
+                "inputs_videos.MouseVisionSamples.populate",
+                lambda: populate_pending(
+                    inputs_videos.MouseVisionSamples,
+                    inputs_videos.MouseVisionSamples().key_source,
+                    logger=logger,
+                ),
+            )
+            run_step(
+                "inputs_videos.ObjectGeometry.populate",
+                lambda: populate_pending(
+                    inputs_videos.ObjectGeometry,
+                    inputs_videos.ObjectGeometry().key_source,
                     logger=logger,
                 ),
             )

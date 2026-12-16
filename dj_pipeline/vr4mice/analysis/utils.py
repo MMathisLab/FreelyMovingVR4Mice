@@ -146,12 +146,21 @@ def interpolate(
     return final_interpolated_df
 
 
-def prepare_j_shaped_trials(big_df, box_df):
-    """Return the rows ``interpolate_j_shaped`` interpolates, and its value columns.
+TRIAL_SETS = ("j_shaped", "change_of_mind")
 
-    Adds the derived kinematics to ``big_df`` (in place), keeps J-shaped
-    trials and drops rows with a missing value in any interpolated column.
+
+def prepare_trials(big_df, box_df, trial_set="j_shaped"):
+    """Return the rows of one trial set to interpolate, and the value columns.
+
+    Adds the derived kinematics to ``big_df`` (in place) and marks J-shaped
+    trials (``analysis.get_jshaped_trials``: duration and tortuosity within
+    their thresholds). Keeps the trials of ``trial_set``: ``"j_shaped"``
+    (``InterpolatedTrials``) or ``"change_of_mind"``, every other trial
+    (changes of mind and wandering trials; ``ChangeOfMindTrials``). Then
+    drops rows with a missing value in any interpolated column.
     """
+    if trial_set not in TRIAL_SETS:
+        raise ValueError(f"trial_set must be one of {TRIAL_SETS}, not {trial_set!r}")
     big_df["optimal_p"] = analysis.get_optimal_p(big_df)
     big_df["local_tortuosity"] = analysis.get_local_tortuosity(big_df, window_size=1)
     big_df["flip_one_side"] = big_df["trial_left_choice"].replace([0, 1], [1, -1])
@@ -176,16 +185,28 @@ def prepare_j_shaped_trials(big_df, box_df):
     ]
 
     j_shaped = analysis.get_jshaped_trials(big_df)
+    selected = (
+        j_shaped if trial_set == "j_shaped" else big_df[big_df["is_j_shaped"] == 0]
+    )
 
     # Filter out trials with NaN values in critical columns to avoid interpolation errors
     cols_to_check = ["trial_left_choice"] + columns
-    j_shaped_clean = j_shaped.dropna(subset=cols_to_check)
+    clean = selected.dropna(subset=cols_to_check)
 
-    if len(j_shaped_clean) < len(j_shaped):
+    if len(clean) < len(selected):
         logger.warning(
-            f"Dropped {len(j_shaped) - len(j_shaped_clean)} rows with NaN values before interpolation in j-shaped trials"
+            f"Dropped {len(selected) - len(clean)} rows with NaN values before "
+            f"interpolation in {trial_set} trials"
         )
-    return j_shaped_clean, cols_to_check
+    return clean, cols_to_check
+
+
+def prepare_j_shaped_trials(big_df, box_df):
+    """Return the rows ``interpolate_j_shaped`` interpolates, and its value columns.
+
+    ``prepare_trials`` for the J-shaped trials.
+    """
+    return prepare_trials(big_df, box_df, "j_shaped")
 
 
 def trial_grid_times(j_shaped, n_points=100):
@@ -222,8 +243,61 @@ def trial_grid_times(j_shaped, n_points=100):
     return pd.concat(parts, ignore_index=True)
 
 
-def interpolate_j_shaped(big_df, box_df, n_points=100):
-    j_shaped_clean, cols_to_check = prepare_j_shaped_trials(big_df, box_df)
+def circular_trial_values(j_shaped, column, n_points=100):
+    """Interpolate an angle column (deg) of each trial on the circle.
+
+    Same rows, sample positions and cubic spline as ``interpolate_j_shaped``,
+    but fitted to the angle unwrapped within the trial: a trial crossing
+    +-180 deg is not interpolated through 0 deg. Matches the
+    ``interpolate_j_shaped`` value (modulo 360) in trials that do not cross.
+
+    Args:
+        j_shaped: Rows from ``prepare_j_shaped_trials``.
+        column: Angle column, in degrees.
+        n_points: Samples per trial, as in ``interpolate_j_shaped``.
+
+    Returns:
+        DataFrame with ``dataset``, ``trial``, ``trial_step`` and ``column``
+        wrapped to [-180, 180), in InterpolatedTrials order. NaN for a trial
+        with fewer than 2 rows (``interpolate_j_shaped`` stores 0).
+    """
+    parts = []
+    for (dataset, trial), group in j_shaped.groupby(["dataset", "trial"]):
+        positions = _grid_positions(group.index, n_points)
+        values = np.full(n_points, np.nan)
+        if len(group) >= 2:
+            angles = np.rad2deg(np.unwrap(np.deg2rad(group[column].astype(float))))
+            spline = scipy.interpolate.CubicSpline(group.index, angles)
+            values = (spline(positions) + 180) % 360 - 180
+        parts.append(
+            pd.DataFrame(
+                {
+                    "dataset": dataset,
+                    "trial": int(trial),
+                    "trial_step": np.arange(n_points),
+                    column: values,
+                }
+            )
+        )
+    if not parts:
+        return pd.DataFrame(columns=["dataset", "trial", "trial_step", column])
+    return pd.concat(parts, ignore_index=True)
+
+
+def interpolate_trials(big_df, box_df, trial_set="j_shaped", n_points=100):
+    """Interpolate each trial of a trial set (``prepare_trials``) on
+    ``n_points`` samples, with the derived columns of ``InterpolatedTrials``.
+
+    Returns an empty frame (no rows) when the set has no trial.
+    """
+    j_shaped_clean, cols_to_check = prepare_trials(big_df, box_df, trial_set)
+    if j_shaped_clean.empty:
+        derived = ["head_angle_sin", "head_angle_cos", "heading_dir_sin"]
+        derived += ["heading_dir_cos", "velocity_x_fliped"]
+        return pd.DataFrame(
+            columns=["time", *cols_to_check, "dataset", "trial", "trial_step"]
+            + ["trial_length", *derived]
+        )
     interpolated_j_shaped = interpolate(
         j_shaped_clean,
         n_points=n_points,
@@ -255,6 +329,11 @@ def interpolate_j_shaped(big_df, box_df, n_points=100):
         interpolated_j_shaped["velocity_x"] * interpolated_j_shaped["flip_one_side"]
     )
     return interpolated_j_shaped
+
+
+def interpolate_j_shaped(big_df, box_df, n_points=100):
+    """``interpolate_trials`` for the J-shaped trials (``InterpolatedTrials``)."""
+    return interpolate_trials(big_df, box_df, "j_shaped", n_points)
 
 
 def cluster(

@@ -65,7 +65,7 @@ jobs:
             done
             echo 'xestia_video_fixture=true' >> "$GITHUB_OUTPUT"
           else
-            echo 'Xestia camera-2 fixture is absent; skipping camera ingestion, alignment, and visibility assertions.'
+            echo 'Xestia camera-2 fixture is absent; skipping Xestia video output assertions.'
             echo 'xestia_video_fixture=false' >> "$GITHUB_OUTPUT"
           fi
 
@@ -383,12 +383,16 @@ jobs:
           test "${obs_video_layout_count}" -eq 2
           test "${video_file_issue_count}" -eq 1
 
-      - name: Verify Xestia camera ingestion, frame alignment, and frame visibility
+      - name: Verify Xestia camera ingestion, frame alignment, visibility, mouse vision samples, and object geometry
         if: needs.run-pipeline-and-dump.outputs.xestia_video_fixture == 'true'
         run: |
           input_video_count="$(docker exec vr4mice-mysql-restore mysql -N -uroot -psimple -e 'SELECT COUNT(*) FROM inputs_videos._input_video WHERE dataset = "Xestia_2026-07-30_1" AND n_frames > 0;')"
           step_video_frame_count="$(docker exec vr4mice-mysql-restore mysql -N -uroot -psimple -e 'SELECT COUNT(*) FROM inputs_videos.__step_video_frame WHERE dataset = "Xestia_2026-07-30_1" AND video_source = "camera" AND align_method = "timestamps" AND n_steps > 0;')"
           frame_visibility_count="$(docker exec vr4mice-mysql-restore mysql -N -uroot -psimple -e 'SELECT COUNT(*) FROM inputs_videos.__frame_visibility WHERE dataset = "Xestia_2026-07-30_1" AND OCTET_LENGTH(descriptors) > 0;')"
+          mouse_vision_samples_count="$(docker exec vr4mice-mysql-restore mysql -N -uroot -psimple -e 'SELECT COUNT(*) FROM inputs_videos.__mouse_vision_samples WHERE dataset = "Xestia_2026-07-30_1" AND OCTET_LENGTH(descriptors) > 0;')"
+          object_geometry_count="$(docker exec vr4mice-mysql-restore mysql -N -uroot -psimple -e 'SELECT COUNT(*) FROM inputs_videos.__object_geometry WHERE dataset = "Xestia_2026-07-30_1" AND OCTET_LENGTH(descriptors) > 0;')"
           test "${input_video_count}" -eq 1
           test "${step_video_frame_count}" -eq 1
           test "${frame_visibility_count}" -eq 1
+          test "${mouse_vision_samples_count}" -eq 1
+          test "${object_geometry_count}" -eq 1
