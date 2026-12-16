@@ -75,11 +75,18 @@ class TestSites:
         assert sites["left_edge"][1].tolist() == pytest.approx([0.1, 0.1, 0.2])
 
     def test_trials_without_slit_walls_have_no_edges(self):
-        sites = sg.unity_sites(4.0, 3, [4.3, 4.3, 4.3], 0.2, [0, 1, 2])
+        sites = sg.unity_sites(4.0, 3, 4.3, 0.2, [0, np.nan, 1])
         for name in sg.EDGE_SITES:
             ux, uz = sites[name]
-            assert np.isnan(ux[[0, 2]]).all() and np.isnan(uz[[0, 2]]).all()
-            assert np.isfinite(ux[1]) and np.isfinite(uz[1])
+            assert np.isnan(ux[:2]).all() and np.isnan(uz[:2]).all()
+            assert np.isfinite(ux[2]) and np.isfinite(uz[2])
+
+    def test_central_wall_trials_have_the_same_slit_edges(self):
+        # Unity draws the slit walls for every non-zero occlusion type
+        sites = sg.unity_sites(4.0, 3, 4.3, 0.2, [1, 2])
+        assert sites["left_edge"][0].tolist() == pytest.approx([-2.15, -2.15])
+        assert sites["right_edge"][0].tolist() == pytest.approx([2.15, 2.15])
+        assert sites["right_edge"][1].tolist() == pytest.approx([0.1, 0.1])
 
     def test_describe_sites_in_both_frames(self):
         sites = sg.unity_sites(4.0, 3.0, 4.3, 0.2, 1)

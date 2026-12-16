@@ -1741,7 +1741,8 @@ class ObjectGeometry(dj.Computed):
       Missing settings fall back to a constant value in ``GuiParams``;
     - ``left_edge``, ``right_edge``: the inner edges of the slit walls, at
       ``(-+aperture / 2, slit_depth / 2)``; NaN in trials without slit walls
-      (``State.occlusion_type`` != 1). Aperture 12 has walls (at +-6);
+      (``State.occlusion_type`` 0 or unknown). Aperture 12 has walls (at
+      +-6). The central wall of type 2 is not described;
     - ``left_port``, ``right_port``: the report ports, the mean rewarded
       position of each side (``BoxDataFrame`` ``l_reward_*``, ``r_reward_*``).
 

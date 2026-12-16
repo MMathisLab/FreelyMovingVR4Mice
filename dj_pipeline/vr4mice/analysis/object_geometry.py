@@ -24,7 +24,6 @@ PHYSICAL_HALF_CM = 27.0  # arena half-size the Unity bounds map onto
 OBJECT_SITES = ("left_object", "right_object")
 EDGE_SITES = ("left_edge", "right_edge")
 PORT_SITES = ("left_port", "right_port")
-SLIT_WALLS = 1  # State.occlusion_type with the two slit walls (Target_spawner.cs)
 
 
 def wrap_deg(angle):
@@ -86,8 +85,13 @@ def unity_sites(spread, object_z, aperture, slit_depth, occlusion_type):
     """Unity x, z of the objects and slit edges, per trial (arrays).
 
     Objects at ``(-+spread, object_z)`` (``targetsFromMidline``,
-    ``targetsZpos``). Slit walls (``occlusion_type`` 1) have their inner edges
-    at ``(-+aperture / 2, slit_depth / 2)``; other trials have no slit: NaN.
+    ``targetsZpos``). Every non-zero ``occlusion_type`` has slit walls, with
+    their inner edges at ``(-+aperture / 2, slit_depth / 2)``:
+    ``Target_spawner.walls_reset`` draws them at each episode for type 1 (slit)
+    and type 2 (central wall) alike. Type 0 or unknown: no slit, NaN.
+
+    The central wall that Unity adds when a session starts with type 2 is not
+    described here.
     """
     spread, object_z, aperture, slit_depth, occlusion_type = np.broadcast_arrays(
         *(
@@ -95,7 +99,7 @@ def unity_sites(spread, object_z, aperture, slit_depth, occlusion_type):
             for v in (spread, object_z, aperture, slit_depth, occlusion_type)
         )
     )
-    slit = occlusion_type == SLIT_WALLS
+    slit = np.isfinite(occlusion_type) & (occlusion_type != 0)
     edge_x = np.where(slit, aperture / 2, np.nan)
     edge_z = np.where(slit, slit_depth / 2, np.nan)
     return {
