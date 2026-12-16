@@ -52,7 +52,7 @@ def mouse_in_db(name, date, date_format="%Y-%m-%d"):
 def sync_days(path, date_format="%Y-%m-%d"):
     """
     Synchronize the info about current experiment day for every mouse dataset
-    Sorts dates, and updates day values in the .npy files according to calculated order.
+    Updates day values in the .npy files, counting from the first session of each mouse.
     Files of mice missing from mice.Mouse are left untouched and reported in a warning.
 
     Args:
@@ -95,23 +95,17 @@ def sync_days(path, date_format="%Y-%m-%d"):
             print(ret)
             ret_arr[filename] = ret
 
-    sorted_dir = sorted(raw_dir, key=lambda day: datetime.strptime(day[0], date_format))
+    # Mice without sessions in the database: count from their own first file.
+    first_dates = dict()
+    for date, name, _ in raw_dir:
+        session_date = datetime.strptime(date, date_format)
+        first_dates[name] = min(session_date, first_dates.get(name, session_date))
 
-    idx = 1
-    prec = ""
-
-    for elm in sorted_dir:
-
-        if elm[0] != prec:
-            if prec != "":
-                # check difference in days:
-                d1 = datetime.strptime(prec, date_format)
-                d2 = datetime.strptime(elm[0], date_format)
-                delta = d2 - d1
-                idx += int(delta.days)
-            prec = elm[0]
-
-        ret_arr[elm[1] + "_" + elm[0] + "_" + elm[2]] = idx
+    for date, name, attempt in raw_dir:
+        session_date = datetime.strptime(date, date_format)
+        ret_arr[f"{name}_{date}_{attempt}"] = (
+            session_date - first_dates[name]
+        ).days + 1
 
     for f in dir_list:
         # Skipped files must not be loaded: an unreadable one would stop the sync.

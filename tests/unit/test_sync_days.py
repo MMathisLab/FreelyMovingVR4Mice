@@ -110,6 +110,41 @@ def test_registered_mouse_without_sessions_starts_at_day_one(sync, tmp_path):
     sync.logger.warning.assert_not_called()
 
 
+def test_new_mice_are_numbered_from_their_own_first_session(sync, tmp_path):
+    expected = {
+        "Kagu_2026-12-01_1": 1,
+        "Kagu_2026-12-03_1": 3,
+        "Kagu_2026-12-03_2": 3,
+        "Llama_2026-12-10_1": 1,
+        "Llama_2026-12-19_1": 10,
+    }
+    sync.registered.update(Kagu=None, Llama=None)
+    for dataset in expected:
+        _write_session(tmp_path, dataset, day=99)
+
+    sync.sync_days(tmp_path)
+
+    assert {dataset: _read_day(tmp_path, dataset) for dataset in expected} == expected
+
+
+def test_new_mouse_keeps_its_numbering_once_in_the_database(sync, tmp_path):
+    """A later run, counting from the stored first session, must not reuse a day."""
+    sync.registered.update(Kagu=None, Llama=None)
+    _write_session(tmp_path, "Kagu_2026-12-01_1", day=99)
+    _write_session(tmp_path, "Llama_2026-12-10_1", day=99)
+    sync.sync_days(tmp_path)
+    first_day = _read_day(tmp_path, "Llama_2026-12-10_1")
+
+    # Ingest stores the session and moves its file before the next run.
+    (tmp_path / "Llama_2026-12-10_1.npy").unlink()
+    sync.registered["Llama"] = datetime.date(2026, 12, 10)
+    _write_session(tmp_path, "Llama_2026-12-19_1", day=99)
+    sync.sync_days(tmp_path)
+
+    assert first_day == 1
+    assert _read_day(tmp_path, "Llama_2026-12-19_1") == 10
+
+
 def test_other_database_errors_still_propagate(sync, tmp_path, monkeypatch):
     sync.registered["Kagu"] = None
     _write_session(tmp_path, "Kagu_2026-12-14_1", day=1)
